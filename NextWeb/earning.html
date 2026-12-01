@@ -117,6 +117,12 @@
       #appMain { padding-top:78px; }
     }
   
+    /* Keep inactive dashboard views completely hidden, even when a view has a custom display layout. */
+    #view-earnings.hidden,
+    #view-history.hidden,
+    #view-tasks.hidden,
+    #view-placeholder.hidden { display:none !important; }
+
     /* Earnings page hierarchy and spacing */
     #view-earnings { display:flex; flex-direction:column; gap:1.1rem; }
     #view-earnings > section { min-width:0; }
@@ -1129,7 +1135,7 @@ const WalletService = {
     const res = await fetchWithRetry(`${API_BASE}/wallet/withdraw`, {
       method: 'POST',
       body: JSON.stringify({ amount })
-    }, 1);
+    }, 0);
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.success === false) {
       throw new Error(data.message || data.error || 'Withdrawal request failed.');
@@ -1960,7 +1966,13 @@ function renderTaskProgress(tasks = []) {
     </span>
   `;
 }
+let withdrawalSubmissionInProgress = false;
+
 async function confirmWithdrawal() {
+  // Ignore rapid repeated taps or duplicate click events while a request is being processed.
+  if (withdrawalSubmissionInProgress) return;
+  withdrawalSubmissionInProgress = true;
+
   const confirmBtn = document.getElementById('confirmBtn');
   const amountInput = document.getElementById('amountInput');
   const amount = Math.round((Number(amountInput?.value) || 0) * 100) / 100;
@@ -1997,9 +2009,10 @@ async function confirmWithdrawal() {
     console.error('Withdrawal error:', err);
     showToast(err.message || 'Unable to submit withdrawal request.');
   } finally {
+    withdrawalSubmissionInProgress = false;
     if (confirmBtn) {
       confirmBtn.disabled = false;
-      confirmBtn.innerHTML = `<span>Confirm withdrawal request</span>`;
+      confirmBtn.innerHTML = `<span>Confirm & Transfer Now</span>`;
     }
   }
 }
@@ -2288,9 +2301,13 @@ function setActiveTab(tab) {
     if (sideBtn) sideBtn.classList.toggle('active', t === tab);
   });
 
-  ['view-earnings', 'view-history', 'view-tasks', 'view-placeholder'].forEach(v => {
-    const el = document.getElementById(v);
-    if (el) el.classList.add('hidden');
+  const viewIds = ['view-earnings', 'view-history', 'view-tasks', 'view-placeholder'];
+  viewIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.classList.add('hidden');
+      el.setAttribute('aria-hidden', 'true');
+    }
   });
 
   const headerTitle = document.getElementById('headerTitle');
@@ -2298,18 +2315,18 @@ function setActiveTab(tab) {
 
   if (tab === 'earnings') {
     const view = document.getElementById('view-earnings');
-    if (view) view.classList.remove('hidden');
+    if (view) { view.classList.remove('hidden'); view.setAttribute('aria-hidden', 'false'); }
     if (headerTitle) headerTitle.innerText = "Withdraw Funds";
     if (headerSubtitle) headerSubtitle.innerText = "Transfer your earnings to your account";
   } else if (tab === 'history') {
     const view = document.getElementById('view-history');
-    if (view) view.classList.remove('hidden');
+    if (view) { view.classList.remove('hidden'); view.setAttribute('aria-hidden', 'false'); }
     if (headerTitle) headerTitle.innerText = "Transaction History";
     if (headerSubtitle) headerSubtitle.innerText = "View recent payout & withdrawal records";
     fetchHistoryData(false);
   } else if (tab === 'tasks') {
     const view = document.getElementById('view-tasks');
-    if (view) view.classList.remove('hidden');
+    if (view) { view.classList.remove('hidden'); view.setAttribute('aria-hidden', 'false'); }
     if (headerTitle) headerTitle.innerText = "Tasks";
     if (headerSubtitle) headerSubtitle.innerText = "Complete tasks and earn points";
     loadUserTasks();
