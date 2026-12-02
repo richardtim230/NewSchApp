@@ -1116,10 +1116,28 @@ function scrollToChapter(idx, smooth = true) {
 /* ---------------------------
    Mode Setup Handlers
    --------------------------- */
+function getReaderAuthToken() {
+    try {
+        // These are the exact keys populated by the student login flow.
+        const token = localStorage.getItem("student_jwt_token") || localStorage.getItem("token");
+        if (!token || token === "guest_token" || token === "undefined" || token === "null") return null;
+        return token;
+    } catch (error) {
+        console.warn("Unable to read the saved login token:", error);
+        return null;
+    }
+}
+
 async function unlockReaderChapter(chapterId, button) {
     if (!chapterId) return;
     const chapter = publishedChapters.find(item => String(item._id) === String(chapterId));
     if (!chapter || !chapter.locked) return;
+
+    const authToken = getReaderAuthToken();
+    if (!authToken) {
+        showTopFlash("Please log in with your student account before unlocking a chapter.", 5000);
+        return;
+    }
 
     const confirmed = window.confirm("Unlock this chapter for 20 Credit Points? This is a one-time payment for your account.");
     if (!confirmed) return;
@@ -1132,16 +1150,21 @@ async function unlockReaderChapter(chapterId, button) {
         const response = await fetch(`${API_BASE}/api/resources/${resourceId}/chapters/${chapterId}/unlock`, {
             method: "POST",
             credentials: "include",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${authToken}`
+            },
             body: JSON.stringify({})
         });
         const data = await response.json().catch(() => ({}));
 
         if (!response.ok || !data.success) {
-            if (response.status === 402) {
+            if (response.status === 401) {
+                showTopFlash(data.message || "Your login session is missing or expired. Please log in again.", 5000);
+            } else if (response.status === 402) {
                 showTopFlash(`Not enough Credit Points. You have ${Number(data.balance || 0)}; 20 required.`, 5000);
             } else {
-                showTopFlash(data.error || "Could not unlock this chapter. Please try again.", 4500);
+                showTopFlash(data.message || data.error || "Could not unlock this chapter. Please try again.", 4500);
             }
             button.disabled = false;
             button.innerHTML = originalHtml;
