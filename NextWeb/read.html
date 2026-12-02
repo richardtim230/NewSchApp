@@ -1128,6 +1128,34 @@ function getReaderAuthToken() {
     }
 }
 
+function normalizeReaderChapter(chapter) {
+    const item = { ...chapter };
+    const explicitlyUnlocked = item.isUnlocked === true || item.unlocked === true ||
+        item.hasAccess === true || item.userHasUnlocked === true || item.accessGranted === true;
+    const explicitlyLocked = item.locked === true || item.isLocked === true;
+    const isPaidChapter = Number(item.chapterNumber) > 4;
+    const locked = isPaidChapter && !explicitlyUnlocked && explicitlyLocked;
+    item.locked = locked;
+    item.isLocked = locked;
+    item.isUnlocked = isPaidChapter ? !locked : true;
+    return item;
+}
+
+async function refreshReaderChapters(authToken) {
+    const response = await fetch(`${API_BASE}/api/resources/${resourceId}/chapters`, {
+        credentials: "include",
+        headers: authToken ? { "Authorization": `Bearer ${authToken}` } : {}
+    });
+    if (!response.ok) throw new Error(`Chapter refresh failed: ${response.status}`);
+    const payload = await response.json();
+    const rows = payload.chapters || payload.data || (Array.isArray(payload) ? payload : []);
+    const normalized = rows.filter(chapter => chapter.status === "published")
+        .map(normalizeReaderChapter)
+        .sort((a, b) => Number(a.chapterNumber) - Number(b.chapterNumber));
+    setCachedData(`cache_chapters:${resourceId}`, { chapters: normalized });
+    return normalized;
+}
+
 async function unlockReaderChapter(chapterId, button) {
     if (!chapterId) return;
     const chapter = publishedChapters.find(item => String(item._id) === String(chapterId));
@@ -1171,21 +1199,43 @@ async function unlockReaderChapter(chapterId, button) {
             return;
         }
 
-        const updatedChapter = data.chapter || {};
+        const updatedChapter = data.chapter || data.unlockedChapter || {};
         const index = publishedChapters.findIndex(item => String(item._id) === String(chapterId));
         if (index !== -1) {
             publishedChapters[index] = {
                 ...publishedChapters[index],
                 ...updatedChapter,
                 locked: false,
-                isUnlocked: true
+                isLocked: false,
+                isUnlocked: true,
+                unlocked: true,
+                hasAccess: true
             };
         }
 
-        // Never retain locked chapter HTML in the local cache. The server is the source of truth.
+        // Immediately reflect the successful transaction, then reconcile with the
+        // authenticated chapter list so the reader receives the user's actual access state.
         setCachedData(`cache_chapters:${resourceId}`, { chapters: publishedChapters });
         setupBookMode(publishedChapters);
-        showTopFlash(data.alreadyUnlocked ? "Chapter already unlocked." : "Chapter unlocked successfully.", 3500);
+        showTopFlash(data.alreadyUnlocked ? "Chapter access restored." : "Chapter unlocked successfully.", 3500);
+        try {
+            const refreshed = await refreshReaderChapters(authToken);
+            const refreshedChapter = refreshed.find(item => String(item._id) === String(chapterId));
+            if (refreshedChapter && (refreshedChapter.isUnlocked || !refreshedChapter.locked)) {
+                publishedChapters = refreshed;
+                setupBookMode(publishedChapters);
+            } else if (refreshedChapter) {
+                // Some APIs omit per-user flags from list responses; retain the
+                // confirmed unlock from the successful POST response for this session.
+                const refreshedIndex = refreshed.findIndex(item => String(item._id) === String(chapterId));
+                refreshed[refreshedIndex] = { ...refreshed[refreshedIndex], ...publishedChapters[index], locked: false, isLocked: false, isUnlocked: true };
+                publishedChapters = refreshed;
+                setCachedData(`cache_chapters:${resourceId}`, { chapters: publishedChapters });
+                setupBookMode(publishedChapters);
+            }
+        } catch (refreshError) {
+            console.warn("Chapter access refresh failed; keeping confirmed unlock state.", refreshError);
+        }
     } catch (error) {
         console.error("Chapter unlock failed:", error);
         showTopFlash("Network error while unlocking. Please try again.", 4000);
@@ -1406,16 +1456,8 @@ async function initReader(){
             const rawChapters = cachedChaptersData.chapters || cachedChaptersData.data || (Array.isArray(cachedChaptersData) ? cachedChaptersData : []);
             publishedChapters = rawChapters
                 .filter(chapter => chapter.status === "published")
-                .map(chapter => {
-                    if (Number(chapter.chapterNumber) > 4) {
-                        const safe = { ...chapter, locked: true, isUnlocked: false };
-                        delete safe.contentHtml;
-                        delete safe.content;
-                        return safe;
-                    }
-                    return { ...chapter, locked: false, isUnlocked: true };
-                })
-                .sort((a, b) => a.chapterNumber - b.chapterNumber);
+                .map(normalizeReaderChapter)
+                .sort((a, b) => Number(a.chapterNumber) - Number(b.chapterNumber));
         }
         
         if (publishedChapters.length > 0) {
@@ -1439,18 +1481,9 @@ async function initReader(){
                 applyResourceMetadata(freshRes);
             }
 
-            const freshChaptersData = await tryFetch(`${API_BASE}/api/resources/${resourceId}/chapters`, { credentials: "include" });
-            if (freshChaptersData) {
-                setCachedData(cacheKeyChapters, freshChaptersData);
-                const rawChapters = freshChaptersData.chapters || freshChaptersData.data || (Array.isArray(freshChaptersData) ? freshChaptersData : []);
-                publishedChapters = rawChapters
-                    .filter(chapter => chapter.status === "published")
-                    .map(chapter => ({
-                        ...chapter,
-                        locked: Number(chapter.chapterNumber) > 4 && (typeof chapter.locked === "boolean" ? chapter.locked : Boolean(chapter.isLocked))
-                    }))
-                    .sort((a, b) => a.chapterNumber - b.chapterNumber);
-            }
+            const readerToken = getReaderAuthToken();
+            const freshChapters = await refreshReaderChapters(readerToken);
+            if (freshChapters.length) publishedChapters = freshChapters;
 
             const activeResource = freshRes || cachedRes;
             if (!activeResource && !freshRes) {
