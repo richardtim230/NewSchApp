@@ -1010,7 +1010,7 @@ function renderContentsList() {
                     ${chapter.title || 'Untitled Chapter'}
                 </div>
             </div>
-            ${chapter.locked ? '<i class="fa-solid fa-lock text-gray-400 text-sm"></i>' : ''}
+            ${chapter.locked ? '<span class="flex items-center gap-2 text-xs font-semibold text-gray-500"><i class="fa-solid fa-lock"></i> 20 Credits</span>' : '<i class="fa-solid fa-check-circle text-emerald-500 text-sm"></i>'}
         `;
 
         item.onclick = () => {
@@ -1116,6 +1116,61 @@ function scrollToChapter(idx, smooth = true) {
 /* ---------------------------
    Mode Setup Handlers
    --------------------------- */
+async function unlockReaderChapter(chapterId, button) {
+    if (!chapterId) return;
+    const chapter = publishedChapters.find(item => String(item._id) === String(chapterId));
+    if (!chapter || !chapter.locked) return;
+
+    const confirmed = window.confirm("Unlock this chapter for 20 Credit Points? This is a one-time payment for your account.");
+    if (!confirmed) return;
+
+    const originalHtml = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Unlocking…';
+
+    try {
+        const response = await fetch(`${API_BASE}/api/resource/${resourceId}/chapters/${chapterId}/unlock`, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({})
+        });
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok || !data.success) {
+            if (response.status === 402) {
+                showTopFlash(`Not enough Credit Points. You have ${Number(data.balance || 0)}; 20 required.`, 5000);
+            } else {
+                showTopFlash(data.error || "Could not unlock this chapter. Please try again.", 4500);
+            }
+            button.disabled = false;
+            button.innerHTML = originalHtml;
+            return;
+        }
+
+        const updatedChapter = data.chapter || {};
+        const index = publishedChapters.findIndex(item => String(item._id) === String(chapterId));
+        if (index !== -1) {
+            publishedChapters[index] = {
+                ...publishedChapters[index],
+                ...updatedChapter,
+                locked: false,
+                isUnlocked: true
+            };
+        }
+
+        // Never retain locked chapter HTML in the local cache. The server is the source of truth.
+        setCachedData(`cache_chapters:${resourceId}`, { chapters: publishedChapters });
+        setupBookMode(publishedChapters);
+        showTopFlash(data.alreadyUnlocked ? "Chapter already unlocked." : "Chapter unlocked successfully.", 3500);
+    } catch (error) {
+        console.error("Chapter unlock failed:", error);
+        showTopFlash("Network error while unlocking. Please try again.", 4000);
+        button.disabled = false;
+        button.innerHTML = originalHtml;
+    }
+}
+
 function setupBookMode(chapters) {
     clearPdfViewer();
     const total = chapters.length;
@@ -1124,13 +1179,18 @@ function setupBookMode(chapters) {
 
     // Render all chapters continuously
     readerArticle.innerHTML = chapters.map((chapter, idx) => {
-        const isLocked = chapter.locked;
+        const isLocked = Boolean(chapter.locked || chapter.isLocked) && Number(chapter.chapterNumber) > 4;
         const rawContent = chapter.contentHtml || chapter.content || "";
         const contentHtml = isLocked ? `
-            <div class="text-center py-12 bg-gray-50/50 rounded-xl border border-gray-200/60 my-6">
+            <div class="text-center py-12 px-5 bg-gray-50/70 rounded-xl border border-gray-200/70 my-6">
                 <i class="fa-solid fa-lock text-4xl text-gray-400 mb-3 block"></i>
                 <h3 class="text-lg font-semibold text-readerText font-sans">Chapter Locked</h3>
-                <p class="text-sm text-gray-500 mt-1 font-sans">Unlock this chapter to continue reading.</p>
+                <p class="text-sm text-gray-500 mt-1 font-sans">Unlock this chapter to read its full content.</p>
+                <p class="text-sm font-semibold text-readerBlue mt-3">20 Credit Points</p>
+                <button type="button" data-unlock-chapter="${escapeHtml(String(chapter._id || ''))}"
+                    class="mt-4 inline-flex items-center justify-center gap-2 rounded-full bg-readerBlue px-6 py-3 text-sm font-semibold text-white hover:opacity-90 transition">
+                    <i class="fa-solid fa-unlock"></i> Unlock Chapter
+                </button>
             </div>
         ` : sanitizeHtml(rawContent);
 
@@ -1161,6 +1221,10 @@ function setupBookMode(chapters) {
             </section>
         `;
     }).join('');
+
+    readerArticle.querySelectorAll("[data-unlock-chapter]").forEach(button => {
+        button.addEventListener("click", () => unlockReaderChapter(button.dataset.unlockChapter, button));
+    });
 
     initChapterObserver();
 
@@ -1319,6 +1383,15 @@ async function initReader(){
             const rawChapters = cachedChaptersData.chapters || cachedChaptersData.data || (Array.isArray(cachedChaptersData) ? cachedChaptersData : []);
             publishedChapters = rawChapters
                 .filter(chapter => chapter.status === "published")
+                .map(chapter => {
+                    if (Number(chapter.chapterNumber) > 4) {
+                        const safe = { ...chapter, locked: true, isUnlocked: false };
+                        delete safe.contentHtml;
+                        delete safe.content;
+                        return safe;
+                    }
+                    return { ...chapter, locked: false, isUnlocked: true };
+                })
                 .sort((a, b) => a.chapterNumber - b.chapterNumber);
         }
         
@@ -1349,6 +1422,10 @@ async function initReader(){
                 const rawChapters = freshChaptersData.chapters || freshChaptersData.data || (Array.isArray(freshChaptersData) ? freshChaptersData : []);
                 publishedChapters = rawChapters
                     .filter(chapter => chapter.status === "published")
+                    .map(chapter => ({
+                        ...chapter,
+                        locked: Number(chapter.chapterNumber) > 4 && (typeof chapter.locked === "boolean" ? chapter.locked : Boolean(chapter.isLocked))
+                    }))
                     .sort((a, b) => a.chapterNumber - b.chapterNumber);
             }
 
