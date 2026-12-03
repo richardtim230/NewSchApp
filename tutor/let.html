@@ -1120,6 +1120,12 @@
             <span class="font-medium text-sm">Dashboard</span>
         </a>
         
+        <a href="#requests" onclick="showSection('requests', this)" class="sidebar-link flex items-center gap-3 px-4 py-3 text-slate-300 hover:text-white hover:bg-white/5 rounded-xl transition-colors">
+            <div class="indicator absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-blue-400 rounded-r-md opacity-0"></div>
+            <i class="ph ph-user-plus text-xl shrink-0"></i>
+            <span class="font-medium text-sm">Tutor Requests</span>
+        </a>
+
         <a href="#students" onclick="showSection('students', this)" class="sidebar-link flex items-center gap-3 px-4 py-3 text-slate-300 hover:text-white hover:bg-white/5 rounded-xl transition-colors">
             <div class="indicator absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-blue-400 rounded-r-md opacity-0"></div>
             <i class="ph ph-users text-xl shrink-0"></i>
@@ -1311,6 +1317,14 @@
                     </div>
                     <i class="ph-fill ph-desktop text-7xl text-blue-500/20 absolute right-6 bottom-[-10px]"></i>
                 </div>
+            </div>
+
+            <!-- ========================================== -->
+            <!-- INCOMING TUTOR REQUESTS                    -->
+            <!-- ========================================== -->
+            <div id="requestsSection" class="section hidden relative">
+                <div class="mb-5"><h2 class="text-xl font-bold text-slate-800">Incoming tutor requests</h2><p class="mt-1 text-sm text-slate-500">Review requests from students. Only approved students become part of My Students.</p></div>
+                <div id="tutorRequestsList" class="grid gap-4 md:grid-cols-2"></div>
             </div>
 
             <!-- ========================================== -->
@@ -2102,6 +2116,40 @@
                 });
             }
         }
+
+        async function loadTutorRequests() {
+            const container = document.getElementById('tutorRequestsList');
+            if (!container) return;
+            container.innerHTML = '<div class="rounded-xl bg-white p-6 text-sm text-slate-500">Loading tutor requests…</div>';
+            try {
+                const response = await fetch(`${API_BASE_URL}/tutors/students`, { headers: { Authorization: `Bearer ${getAuthToken()}`, 'Content-Type': 'application/json' } });
+                if (!response.ok) throw new Error(`Unable to load requests (${response.status})`);
+                const students = await response.json();
+                const pending = (Array.isArray(students) ? students : []).filter(s => String(s.status).toLowerCase() === 'pending');
+                if (!pending.length) { container.innerHTML = '<div class="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500 md:col-span-2">No pending tutor requests at the moment.</div>'; return; }
+                container.innerHTML = pending.map(student => `<article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-premium"><div class="flex items-start justify-between gap-3"><div><h3 class="font-bold text-slate-900">${escapeHtml(student.fullname || student.username || 'Student')}</h3><p class="mt-1 text-xs text-slate-500">${escapeHtml(student.email || '')} · ${escapeHtml(student.level || 'Level not specified')}</p></div><span class="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700">Pending</span></div><p class="mt-3 whitespace-pre-line text-sm text-slate-600">${escapeHtml(student.requestMessage || 'This student would like to connect with you as a tutor.')}</p><div class="mt-4 flex gap-2"><button data-request-approve="${student._id}" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700">Approve</button><button data-request-decline="${student._id}" class="rounded-xl border border-rose-200 px-4 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50">Decline</button></div></article>`).join('');
+            } catch (error) { container.innerHTML = `<div class="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">${escapeHtml(error.message)}</div>`; }
+        }
+
+        async function respondToTutorRequest(studentId, action) {
+            const endpoint = action === 'approve' ? 'accept-student' : 'reject-student';
+            const note = action === 'approve' ? '' : (window.prompt('Optional message to the student:') || '');
+            try {
+                const response = await fetch(`${API_BASE_URL}/tutors/${endpoint}`, { method: 'POST', headers: { Authorization: `Bearer ${getAuthToken()}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ studentId, note }) });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.message || 'Could not process this request.');
+                if (typeof showToast === 'function') showToast(data.message || 'Request updated.');
+                await loadTutorRequests();
+                if (action === 'approve') await loadStudents();
+            } catch (error) { alert(error.message); }
+        }
+        document.addEventListener('click', event => {
+            const approve = event.target.closest('[data-request-approve]');
+            const decline = event.target.closest('[data-request-decline]');
+            if (approve) respondToTutorRequest(approve.dataset.requestApprove, 'approve');
+            if (decline) respondToTutorRequest(decline.dataset.requestDecline, 'decline');
+        });
+        function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
         async function loadStudents() {
             try {
@@ -3201,6 +3249,7 @@ if(action === 'delete'){
             updatePageTitle(sectionName);
             
             // Load section data
+            if (sectionName === 'requests') loadTutorRequests();
             if (sectionName === 'students') loadStudents();
             else if (sectionName === 'courses') loadCourses();
             else if (sectionName === 'questions') loadCourses().then(() => loadQuestions());
@@ -3218,6 +3267,7 @@ if(action === 'delete'){
             const titles = {
                 'dashboard': 'Dashboard',
                 'students': 'My Students',
+                'requests': 'Tutor Requests',
                 'courses': 'My Courses',
                 'questions': 'Questions',
                 'schedules': 'Exams',
