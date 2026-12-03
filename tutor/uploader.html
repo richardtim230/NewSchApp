@@ -481,6 +481,50 @@
             </div>
           </div>
 
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-start">
+            <label for="examCategory" class="text-sm font-semibold text-gray-700 pt-3">Exam Category</label>
+            <div class="sm:col-span-2">
+              <select id="examCategory" required class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm">
+                <option value="">Select exam category</option>
+                <option value="University">University</option>
+                <option value="Polytechnic">Polytechnic</option>
+                <option value="College">College</option>
+                <option value="Post-UTME">Post-UTME</option>
+                <option value="WAEC">WAEC</option>
+                <option value="NECO">NECO</option>
+                <option value="JAMB">JAMB</option>
+              </select>
+              <p class="text-xs text-gray-400 mt-1.5">Choose the examination category this question set belongs to.</p>
+            </div>
+          </div>
+
+          <div id="university-study-fields" class="hidden space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-start">
+              <label for="studyLevel" class="text-sm font-semibold text-gray-700 pt-3">University Level</label>
+              <div class="sm:col-span-2">
+                <select id="studyLevel" class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm">
+                  <option value="">Select undergraduate or postgraduate</option>
+                  <option value="Undergraduate">Undergraduate</option>
+                  <option value="Postgraduate">Postgraduate</option>
+                </select>
+              </div>
+            </div>
+            <div id="undergraduate-level-field" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-start">
+              <label for="academicLevel" class="text-sm font-semibold text-gray-700 pt-3">Undergraduate Level</label>
+              <div class="sm:col-span-2">
+                <select id="academicLevel" class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm">
+                  <option value="">Select academic level</option>
+                  <option value="100">100 Level</option>
+                  <option value="200">200 Level</option>
+                  <option value="300">300 Level</option>
+                  <option value="400">400 Level</option>
+                  <option value="500">500 Level</option>
+                </select>
+              </div>
+            </div>
+            <p id="postgraduate-note" class="hidden text-xs text-indigo-700">Postgraduate exam selected. No undergraduate level is required.</p>
+          </div>
+
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-center">
             <label class="text-sm font-semibold text-gray-700">Subject (e.g. CHM101)</label>
             <div class="sm:col-span-2">
@@ -1272,6 +1316,7 @@ function renderResultsCard(set, stats) {
           <div><span class="font-medium text-gray-800">${best}</span><div class="text-gray-400">Best</div></div>
           <div><span class="font-medium text-gray-800">${worst}</span><div class="text-gray-400">Worst</div></div>
         </div>
+        ${set.examCategory ? `<div class="text-[11px] font-semibold text-indigo-700 mt-2">${escapeHtml([set.examCategory, set.studyLevel, set.academicLevel ? `${set.academicLevel} Level` : ''].filter(Boolean).join(' · '))}</div>` : ''}
         <div class="text-xs text-gray-400 mt-2">Last attempt: ${last}</div>
       </div>
 
@@ -1457,7 +1502,18 @@ async function loadUserExamSetsAndQuestions() {
       setCard.className = "exam-set-card bg-white border border-gray-200 rounded-2xl p-5 shadow-sm space-y-4 transition-all";
       setCard.setAttribute('data-set-id', set._id);
       
-      const tagsHtml = (set.tags || []).map(t => `<span class="keyword-tag">${t}</span>`).join('');
+      const allTags = Array.isArray(set.tags) ? set.tags : [];
+      const categoryTag = allTags.find(t => String(t).startsWith('exam-category:'));
+      const studyTag = allTags.find(t => String(t).startsWith('study-level:'));
+      const levelTag = allTags.find(t => String(t).startsWith('academic-level:'));
+      const categoryMap = { university:'University', polytechnic:'Polytechnic', college:'College', 'post-utme':'Post-UTME', waec:'WAEC', neco:'NECO', jamb:'JAMB' };
+      const categorySlug = categoryTag ? categoryTag.split(':').slice(1).join(':') : '';
+      const categoryLabel = set.examCategory || categoryMap[categorySlug] || '';
+      const studyLabel = set.studyLevel || (studyTag ? studyTag.split(':').pop().replace(/\\b\\w/g, c => c.toUpperCase()) : '');
+      const levelLabel = set.academicLevel || (levelTag ? levelTag.split(':').pop() : '');
+      const classificationLabel = [categoryLabel, studyLabel, levelLabel ? `${levelLabel} Level` : ''].filter(Boolean).join(' · ');
+      const tagsHtml = allTags.filter(t => !/^(exam-category|study-level|academic-level):/.test(String(t)))
+        .map(t => `<span class="keyword-tag">${escapeHtml(t)}</span>`).join('');
       
       setCard.innerHTML = `
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
@@ -1467,7 +1523,8 @@ async function loadUserExamSetsAndQuestions() {
               <span class="font-bold text-gray-900 text-base">${set.subject}</span>
               <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded font-medium uppercase">${set.examType || 'CBT'}</span>
             </div>
-            <h3 class="text-sm font-semibold text-gray-700">${set.title || 'Untitled Exam Set'}</h3>
+            <h3 class="text-sm font-semibold text-gray-700">${escapeHtml(set.title || 'Untitled Exam Set')}</h3>
+            ${classificationLabel ? `<div class="mt-2 inline-flex rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700">${escapeHtml(classificationLabel)}</div>` : ''}
             <div class="mt-2 flex flex-wrap gap-1">${tagsHtml}</div>
           </div>
           <div class="flex items-center gap-2 flex-wrap">
@@ -1628,8 +1685,9 @@ function selectAndLoadExamSet(setId, accessCode, subject, title) {
   document.getElementById('accessCode').value = accessCode;
   document.getElementById('subject').value = subject;
   document.getElementById('title').value = title || "";
+  const selectedSet = (window.myExamSets || []).find(set => String(set._id) === String(setId));
+  restoreExamClassification(selectedSet || {});
   document.getElementById('selected-examset').textContent = `✓ ${subject} (${accessCode})`;
-  
   switchMainView('dashboard');
   fetchAndRenderQuestions();
 }
@@ -1683,18 +1741,73 @@ async function handleDeleteTheoryInList(id, setId) {
 /* ==========================================================================
    FORM HELPERS & EXAM SET CRUD
    ========================================================================== */
+function updateExamCategoryFields() {
+  const category = document.getElementById('examCategory')?.value || '';
+  const universityFields = document.getElementById('university-study-fields');
+  const studyLevel = document.getElementById('studyLevel');
+  const undergraduateField = document.getElementById('undergraduate-level-field');
+  const academicLevel = document.getElementById('academicLevel');
+  const postgraduateNote = document.getElementById('postgraduate-note');
+  const isUniversity = category === 'University';
+
+  universityFields?.classList.toggle('hidden', !isUniversity);
+  if (!isUniversity) {
+    if (studyLevel) studyLevel.value = '';
+    if (academicLevel) academicLevel.value = '';
+    undergraduateField?.classList.add('hidden');
+    postgraduateNote?.classList.add('hidden');
+    return;
+  }
+
+  const selected = studyLevel?.value || '';
+  const isUndergraduate = selected === 'Undergraduate';
+  undergraduateField?.classList.toggle('hidden', !isUndergraduate);
+  postgraduateNote?.classList.toggle('hidden', selected !== 'Postgraduate');
+  if (!isUndergraduate && academicLevel) academicLevel.value = '';
+}
+document.getElementById('examCategory')?.addEventListener('change', updateExamCategoryFields);
+document.getElementById('studyLevel')?.addEventListener('change', updateExamCategoryFields);
+
 function getTagsArray() {
   const v = document.getElementById('tags').value.trim();
   return v ? v.split(',').map(x => x.trim()).filter(Boolean) : [];
 }
+function getExamClassification() {
+  const examCategory = document.getElementById('examCategory')?.value || '';
+  const studyLevel = examCategory === 'University' ? (document.getElementById('studyLevel')?.value || '') : '';
+  const academicLevel = studyLevel === 'Undergraduate' ? (document.getElementById('academicLevel')?.value || '') : '';
+  return { examCategory, studyLevel, academicLevel };
+}
+function classificationTags(c) {
+  const tags = [];
+  if (c.examCategory) tags.push(`exam-category:${c.examCategory.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`);
+  if (c.studyLevel) tags.push(`study-level:${c.studyLevel.toLowerCase()}`);
+  if (c.academicLevel) tags.push(`academic-level:${c.academicLevel}`);
+  return tags;
+}
+function restoreExamClassification(set) {
+  const tags = Array.isArray(set?.tags) ? set.tags : [];
+  const categoryTag = tags.find(t => String(t).startsWith('exam-category:'));
+  const studyTag = tags.find(t => String(t).startsWith('study-level:'));
+  const levelTag = tags.find(t => String(t).startsWith('academic-level:'));
+  const slug = categoryTag ? categoryTag.slice('exam-category:'.length) : '';
+  const map = { university:'University', polytechnic:'Polytechnic', college:'College', 'post-utme':'Post-UTME', waec:'WAEC', neco:'NECO', jamb:'JAMB' };
+  document.getElementById('examCategory').value = set?.examCategory || map[slug] || '';
+  document.getElementById('studyLevel').value = set?.studyLevel || (studyTag ? (studyTag.endsWith('undergraduate') ? 'Undergraduate' : 'Postgraduate') : '');
+  document.getElementById('academicLevel').value = set?.academicLevel || (levelTag ? levelTag.split(':').pop() : '');
+  updateExamCategoryFields();
+}
 
 function examsetFields() {
+  const classification = getExamClassification();
+  const tags = [...new Set([...getTagsArray(), ...classificationTags(classification)])];
   return {
     accessCode: document.getElementById('accessCode').value.trim(),
     subject: document.getElementById('subject').value.trim(),
     title: document.getElementById('title').value.trim(),
-    tags: getTagsArray()
-  }
+    tags,
+    ...classification
+  };
 }
 
 function stripHtml(html) {
@@ -1709,8 +1822,24 @@ async function saveOrGetExamSet(e) {
   const msg = document.getElementById("form-message");
   msg.textContent = "";
   
-  const { accessCode, subject, title, tags } = examsetFields();
-  
+  const { accessCode, subject, title, tags, examCategory, studyLevel, academicLevel } = examsetFields();
+
+  if (!examCategory) {
+    msg.textContent = "❌ Please select an exam category.";
+    msg.className = "text-red-600 mt-2 text-sm font-medium";
+    return;
+  }
+  if (examCategory === 'University' && !studyLevel) {
+    msg.textContent = "❌ Please select Undergraduate or Postgraduate.";
+    msg.className = "text-red-600 mt-2 text-sm font-medium";
+    return;
+  }
+  if (examCategory === 'University' && studyLevel === 'Undergraduate' && !academicLevel) {
+    msg.textContent = "❌ Please select the undergraduate level (100–500).";
+    msg.className = "text-red-600 mt-2 text-sm font-medium";
+    return;
+  }
+
   if (!accessCode || !subject || !title) {
     msg.textContent = "❌ Please provide access code, subject and title";
     msg.className = "text-red-600 mt-2 text-sm font-medium";
@@ -1767,6 +1896,9 @@ async function saveOrGetExamSet(e) {
         subject,
         title,
         tags,
+        examCategory,
+        studyLevel,
+        academicLevel,
         duration: 3600,
         examType: currentTab === "theory" ? "theory" : "cbt"
       })
