@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=0.87"/>
+    <title>OAU ExamGuard - Student Hub</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com"/>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        brand: {
+                            dark: '#1e3a8a',
+                            active: '#2563eb',
+                            accent: '#3b82f6',
+                            light: '#f8fafc'
+                        }
+                    },
+                    boxShadow: {
+                        'premium': '0 2px 10px -3px rgba(0,0,0,0.05), 0 4px 6px -4px rgba(0,0,0,0.02)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <style>
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes modalShow { from { opacity: 0; transform: translateY(30px) scale(.96); } to { opacity: 1; transform: none; } }
+
+        #sidebar { transition: transform 0.3s ease-in-out; }
+        #sidebar.sidebar-hidden { transform: translateX(-100%); }
+        #sidebar.sidebar-visible { transform: translateX(0); }
+
+        @media (max-width: 1024px) { #sidebar { transform: translateX(-100%); } }
+        @media (min-width: 1024px) { #sidebar { transform: none !important; } }
+
+        .modal-backdrop {
+            position: fixed; inset: 0; z-index: 999; display: flex; align-items: center; justify-content: center;
+            padding: 24px; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(12px); animation: fadeIn .25s ease;
+        }
+        .modal { width: min(95vw, 600px); background: #fff; border-radius: 28px; overflow: hidden; z-index: 9999;
+            box-shadow: 0 30px 60px rgba(15,23,42,.18), 0 10px 20px rgba(15,23,42,.08); animation: modalShow .3s ease;
+            display: flex; flex-direction: column; max-height: 90vh;
+        }
+        .modal-header { display: flex; justify-content: space-between; align-items: flex-start; padding: 30px; border-bottom: 1px solid #eef2f7; }
+        .modal-body { padding: 30px; overflow: auto; }
+        .modal-footer { display:flex; justify-content:flex-end; gap:14px; padding:24px 30px; background:#FAFAFC; border-top:1px solid #EEF2F7; }
+
+        .btn { height: 52px; padding:0 28px; border-radius:14px; font-size:15px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; transition: all 0.2s ease;}
+        .btn-primary { color:#fff; background: linear-gradient(135deg,#2563eb,#1e3a8a); box-shadow: 0 12px 25px rgba(37,99,235,0.25); }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow:0 18px 35px rgba(37,99,235,0.35); }
+        .btn-secondary { background:#fff; border:1px solid #D1D5DB; color:#374151; }
+        .btn-secondary:hover { background:#F3F4F6; }
+
+        .mobile-bottom-nav { position: fixed; bottom:0; left:0; right:0; background:white; border-top:1px solid #e5e7eb; display:none; z-index:30; }
+        @media (max-width:1024px) { .mobile-bottom-nav { display:flex; } #mainContent { margin-bottom:75px; } main { padding-bottom:96px !important; } }
+        .mobile-nav-item { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 0; cursor:pointer; color:#6b7280; font-size:11px; transition: all 0.2s; }
+        .mobile-nav-item.active { color:#1e3a8a; border-top-color:#1e3a8a; font-weight:600; }
+        .mobile-nav-item i { font-size:22px; margin-bottom:2px; }
+
+        .badge { display:inline-block; padding:4px 12px; border-radius:12px; font-size:12px; font-weight:600; }
+        .badge-blue { background-color:#dbeafe; color:#1e40af; }
+    </style>
+</head>
+<body class="bg-brand-light text-slate-800 font-sans antialiased">
+
+    <div id="dataLoader" class="fixed inset-0 bg-white/80 backdrop-blur-sm z-[9999] flex flex-col items-center justify-center transition-opacity duration-300">
+        <div class="w-12 h-12 border-4 border-blue-100 border-t-brand-active rounded-full animate-spin mb-3"></div>
+        <p class="text-sm font-semibold text-slate-600 animate-pulse">Fetching details...</p>
+    </div>
+
+    <div id="sidebar-overlay" class="fixed inset-0 bg-slate-900/50 z-40 hidden"></div>
+
+    <div class="flex h-screen">
+<aside id="sidebar" class="sidebar-hidden fixed inset-y-0 left-0 w-[270px] bg-brand-dark h-full text-white transition-transform duration-300 z-50 flex flex-col lg:relative lg:sidebar-visible">
+    <div class="flex flex-col items-center px-6 py-6 border-b border-white/10 shrink-0">
+        <div class="w-24 h-24 mb-4">
+            <img src="../logo.png" alt="OAU Logo" class="w-full h-full object-contain">
+        </div>
+        
+        <div class="text-center">
+            <h1 class="font-bold text-lg leading-tight tracking-wide">OAU ExamGuard</h1>
+            <p class="text-[11px] text-blue-300 uppercase tracking-widest font-semibold mt-1">Student Portal</p>
+        </div>
+        
+        <button id="sidebar-close-btn" class="lg:hidden absolute top-6 right-6 bg-white/10 hover:bg-white/20 p-1.5 rounded-lg transition-colors">
+            <i class="ph ph-x text-lg"></i>
+        </button>
+    </div>
+
+    <div class="px-4 py-3 border-b border-white/10">
+        <div class="relative">
+            <i class="ph ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg"></i>
+            <input type="text" id="sidebarSearch" placeholder="Search navigation..." class="w-full bg-white/10 border border-white/20 rounded-lg pl-10 pr-3 py-2 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:bg-white/15 transition-all">
+        </div>
+    </div>
+
+    <div class="px-5 py-4 bg-white/5 border-b border-white/10">
+        <span class="text-[10px] bg-emerald-500/30 text-emerald-200 font-bold px-2 py-0.5 rounded uppercase tracking-wider">Active Student</span>
+        <h3 class="text-sm font-bold text-white mt-1.5 truncate dynamic-fullname">Loading...</h3>
+        <p class="text-xs text-slate-400 truncate dynamic-matric-level">Matric • Level</p>
+    </div>
+
+    <div class="flex-1 overflow-y-auto py-4 px-4 space-y-1 hide-scrollbar">
+        <a href="#dashboard" onclick="switchTab('dashboard', this)" class="sidebar-link active flex items-center gap-3 px-4 py-3 bg-brand-active text-white rounded-xl relative group">
+            <div class="indicator absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-blue-400 rounded-r-md"></div>
+            <i class="ph-fill ph-squares-four text-xl text-blue-300 shrink-0"></i>
+            <span class="font-medium text-sm">Overview</span>
+        </a>
+        <a href="#catalog" onclick="switchTab('catalog', this)" class="sidebar-link flex items-center gap-3 px-4 py-3 text-slate-300 hover:text-white hover:bg-white/5 rounded-xl transition-colors relative">
+            <div class="indicator absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-blue-400 rounded-r-md opacity-0"></div>
+            <i class="ph ph-books text-xl shrink-0"></i>
+            <span class="font-medium text-sm">Course Catalog</span>
+        </a>
+        <a href="#tutorRequests" onclick="switchTab('tutorRequests', this); loadTutorRequests()" class="sidebar-link flex items-center gap-3 px-4 py-3 text-slate-300 hover:text-white hover:bg-white/5 rounded-xl transition-colors relative">
+            <div class="indicator absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-blue-400 rounded-r-md opacity-0"></div>
+            <i class="ph ph-user-check text-xl shrink-0"></i>
+            <span class="font-medium text-sm">Tutor Requests</span>
+        </a>
+        <a href="#enrollments" onclick="switchTab('enrollments', this)" class="sidebar-link flex items-center gap-3 px-4 py-3 text-slate-300 hover:text-white hover:bg-white/5 rounded-xl transition-colors relative">
+            <div class="indicator absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-blue-400 rounded-r-md opacity-0"></div>
+            <i class="ph ph-backpack text-xl shrink-0"></i>
+            <span class="font-medium text-sm">My Enrollments</span>
+        </a>
+    </div>
+
+    <div class="mt-auto p-4 border-t border-white/10 shrink-0">
+        <button onclick="handleLogout()" class="w-full flex items-center gap-3 p-3 rounded-xl bg-white/5 hover:bg-white/10 transition-colors text-left text-sm font-medium text-slate-300 hover:text-white">
+            <i class="ph ph-sign-out text-lg shrink-0"></i>
+            <span>Log Out</span>
+        </button>
+    </div>
+</aside>
+
+        <div id="mainContent" class="flex-1 flex flex-col h-screen overflow-hidden relative w-full">
+            <header class="hidden lg:flex items-center justify-between bg-white border-b border-slate-200 px-8 h-20 shrink-0 z-20">
+                <div>
+                    <div class="flex items-center gap-2 text-xs text-slate-500 font-medium uppercase tracking-wider mb-0.5">
+                        <span>Student Hub</span> <i class="ph ph-caret-right"></i> <span id="breadcrumbText">Overview</span>
+                    </div>
+                    <h2 class="text-2xl font-bold text-slate-900" id="pageTitle">Dashboard</h2>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 font-bold border-2 border-white shadow-sm dynamic-avatar">--</div>
+                </div>
+            </header>
+
+            <header class="lg:hidden flex items-center justify-between bg-white border-b border-slate-200 px-4 h-16 shrink-0 z-20">
+                <div class="flex items-center gap-3">
+                    <button id="mobile-menu-btn" class="text-slate-500 hover:text-slate-800 p-2 focus:outline-none"><i class="ph ph-list text-2xl"></i></button>
+                    <div>
+                        <h1 class="font-bold text-sm leading-tight text-slate-900" id="mobileHeaderTitle">Dashboard</h1>
+                        <p class="text-[10px] text-slate-400 font-medium">Student Portal</p>
+                    </div>
+                </div>
+                <div class="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 text-xs font-bold dynamic-avatar">--</div>
+            </header>
+
+            <main class="flex-1 overflow-y-auto px-4 lg:px-8 py-6 bg-[#f8fafc] relative">
+                <div id="statusBanner" class="mb-4 hidden transition-all duration-300"></div>
+
+                <div id="dashboardSection" class="section-container block space-y-6">
+                    <div class="bg-gradient-to-r from-brand-dark to-brand-active text-white rounded-2xl p-6 shadow-premium relative overflow-hidden">
+                        <div class="relative z-10 max-w-2xl">
+                            <h2 class="text-2xl lg:text-3xl font-extrabold">Welcome back, <span class="dynamic-firstname">Student</span>!</h2>
+                            <p class="text-sm text-blue-100 mt-2 leading-relaxed">Access your courses, upcoming exams, and check your latest results securely.</p>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+    <div class="bg-white p-4 lg:p-5 rounded-2xl border border-slate-200/60 shadow-premium flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-4">
+            <span class="text-xs lg:text-sm font-semibold text-slate-500">Enrolled Courses</span>
+            <div class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center"><i class="ph ph-books text-lg"></i></div>
+        </div>
+        <div><h3 class="text-2xl lg:text-3xl font-bold text-slate-900" id="statEnrolled">0</h3></div>
+    </div>
+    
+    <div class="bg-white p-4 lg:p-5 rounded-2xl border border-slate-200/60 shadow-premium flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-4">
+            <span class="text-xs lg:text-sm font-semibold text-slate-500">Average Score</span>
+            <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center"><i class="ph ph-chart-line-up text-lg"></i></div>
+        </div>
+        <div><h3 class="text-2xl lg:text-3xl font-bold text-slate-900" id="statAverage">0%</h3></div>
+    </div>
+
+    <div class="bg-white p-4 lg:p-5 rounded-2xl border border-slate-200/60 shadow-premium flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-4">
+            <span class="text-xs lg:text-sm font-semibold text-slate-500">Upcoming Exams</span>
+            <div class="w-8 h-8 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center"><i class="ph ph-calendar-check text-lg"></i></div>
+        </div>
+        <div><h3 class="text-2xl lg:text-3xl font-bold text-slate-900" id="statUpcoming">0</h3></div>
+    </div>
+
+    <div class="bg-white p-4 lg:p-5 rounded-2xl border border-slate-200/60 shadow-premium flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-4">
+            <span class="text-xs lg:text-sm font-semibold text-slate-500">Taken Assessments</span>
+            <div class="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center"><i class="ph ph-check-square-offset text-lg"></i></div>
+        </div>
+        <div><h3 class="text-2xl lg:text-3xl font-bold text-slate-900" id="statCompleted">0</h3></div>
+    </div>
+
+    <div class="col-span-2 lg:col-span-1 lg:row-span-2">
+        <a href="https://globalimmaturelunatic.com/qpctfud687?key=22a14818d05d2609268a9a3e4de1f1ac" 
+           target="_blank" 
+           rel="noopener noreferrer" 
+           class="block relative w-full rounded-[24px] overflow-hidden shadow-xl group cursor-pointer ad-card bg-gray-900 border border-white/10 h-full min-h-[280px] md:min-h-[400px] lg:min-h-0">
+
+            <div id="promo-carousel" class="flex w-full h-full transition-transform duration-700 ease-in-out">
+                <div class="w-full h-full flex-shrink-0 relative">
+                    <img src="https://res.cloudinary.com/da7o22rnq/image/upload/v1782444627/editor-uploads/e0zsl4so7bug3hwmjqfg.png?q=80&w=800&auto=format&fit=crop" 
+                         alt="Offer 1" 
+                         class="w-full h-full object-cover opacity-90 group-hover:scale-105 group-hover:opacity-100 transition-all duration-700">
+                </div>
+                <div class="w-full h-full flex-shrink-0 relative">
+                    <img src="https://res.cloudinary.com/da7o22rnq/image/upload/v1782444652/editor-uploads/sf0vtu8wetubuou3uiin.png?q=80&w=800&auto=format&fit=crop" 
+                         alt="Offer 2" 
+                         class="w-full h-full object-cover opacity-90 group-hover:scale-105 group-hover:opacity-100 transition-all duration-700">
+                </div>
+                <div class="w-full h-full flex-shrink-0 relative">
+                    <img src="https://res.cloudinary.com/da7o22rnq/image/upload/v1782444627/editor-uploads/e0zsl4so7bug3hwmjqfg.png?q=80&w=800&auto=format&fit=crop" 
+                         alt="Offer 3" 
+                         class="w-full h-full object-cover opacity-90 group-hover:scale-105 group-hover:opacity-100 transition-all duration-700">
+                </div>
+            </div>
+
+            <div class="absolute bottom-0 left-0 w-full h-1/3 bg-gradient-to-t from-black/60 to-transparent pointer-events-none"></div>
+
+            <div class="absolute bottom-4 left-5 flex gap-2 z-10 pointer-events-none">
+                <span class="carousel-dot w-2 h-2 rounded-full bg-white transition-all duration-300 shadow-sm"></span>
+                <span class="carousel-dot w-2 h-2 rounded-full bg-white/40 transition-all duration-300 shadow-sm"></span>
+                <span class="carousel-dot w-2 h-2 rounded-full bg-white/40 transition-all duration-300 shadow-sm"></span>
+            </div>
+        </a>
+    </div>
+</div>
+
+<script>
+(function() {
+    const carousel = document.getElementById('promo-carousel');
+    if (!carousel) return;
+    
+    const dots = document.querySelectorAll('.carousel-dot');
+    const slideCount = dots.length;
+    let currentIndex = 0;
+    let autoPlayInterval;
+
+    function updateCarousel() {
+        carousel.style.transform = `translateX(-${currentIndex * 100}%)`;
+        
+        dots.forEach((dot, index) => {
+            if (index === currentIndex) {
+                dot.classList.remove('bg-white/40');
+                dot.classList.add('bg-white');
+            } else {
+                dot.classList.remove('bg-white');
+                dot.classList.add('bg-white/40');
+            }
+        });
+    }
+
+    function startAutoPlay() {
+        autoPlayInterval = setInterval(() => {
+            currentIndex = (currentIndex + 1) % slideCount;
+            updateCarousel();
+        }, 3500);
+    }
+
+    function stopAutoPlay() {
+        clearInterval(autoPlayInterval);
+    }
+
+    const carouselContainer = carousel.parentElement;
+    
+    carouselContainer.addEventListener('mouseenter', stopAutoPlay);
+    carouselContainer.addEventListener('mouseleave', startAutoPlay);
+
+    startAutoPlay();
+    updateCarousel();
+})();
+</script>            
+                    
+                    <div class="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div>
+                            <h3 class="text-lg font-bold text-slate-900 mb-4">Recent Announcements</h3>
+                            <div class="bg-white rounded-2xl border border-slate-200/60 shadow-premium overflow-hidden h-full">
+                                <ul id="announcementsList" class="divide-y divide-slate-100">
+                                </ul>
+                            </div>
+                        </div>
+                        
+                        <div>
+                            <h3 class="text-lg font-bold text-slate-900 mb-4">Schedule Overview</h3>
+                            <div class="bg-white rounded-2xl border border-slate-200/60 shadow-premium p-5 h-full" id="calendarWidget">
+                                <!-- Calendar dynamically injected via JS -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="catalogSection" class="section-container hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <h3 class="text-lg font-bold text-slate-900">Course Catalog</h3>
+                            <p class="text-xs text-slate-500">Tap on any course below to instantly register</p>
+                        </div>
+                        <div class="flex items-center gap-3 bg-white px-3 py-2 rounded-xl border border-slate-200/60 shadow-sm w-full sm:w-72">
+                            <i class="ph ph-magnifying-glass text-slate-400 text-lg"></i>
+                            <input type="text" id="catalogSearch" onkeyup="filterCatalog()" placeholder="Search courses..." class="w-full bg-transparent border-none text-sm outline-none" />
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 lg:grid-cols-3 gap-3 md:gap-5" id="catalogGrid"></div>
+                </div>
+
+                <div id="tutorRequestsSection" class="section-container hidden space-y-6">
+                    <div><h3 class="text-lg font-bold text-slate-900">My Tutor Requests</h3><p class="text-xs text-slate-500">Track tutor responses. Approved tutors' courses appear in your Course Catalog.</p></div>
+                    <div id="tutorRequestsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"><div class="rounded-xl bg-white p-6 text-sm text-slate-500">Loading request history…</div></div>
+                </div>
+
+                <div id="enrollmentsSection" class="section-container hidden space-y-6">
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-900">My Registered Courses</h3>
+                        <p class="text-xs text-slate-500">Access your active classroom materials and exams</p>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-5" id="enrollmentsGrid"></div>
+                </div>
+            </main>
+
+            <nav class="mobile-bottom-nav">
+    <div onclick="window.location.href='/MainStudentDashboard'" id="mobNav-main" class="mobile-nav-item">
+        <i class="ph ph-house"></i>
+        <span>Main Dashboard</span>
+    </div>
+    
+    <div onclick="switchTab('dashboard')" id="mobNav-dashboard" class="mobile-nav-item active">
+        <i class="ph ph-squares-four"></i>
+        <span>Home</span>
+    </div>
+    
+    <div onclick="switchTab('catalog')" id="mobNav-catalog" class="mobile-nav-item">
+        <i class="ph ph-books"></i>
+        <span>Catalog</span>
+    </div>
+    
+    <div onclick="switchTab('enrollments')" id="mobNav-enrollments" class="mobile-nav-item">
+        <i class="ph ph-backpack"></i>
+        <span>My Courses</span>
+    </div>
+</nav>
+
+        </div>
+    </div>
+
+    <div id="enrollModal" class="modal-backdrop hidden">
+        <div class="modal">
+            <div class="modal-header">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-900">Confirm Registration</h2>
+                    <p class="text-sm text-slate-500 mt-1">Add this course to your profile.</p>
+                </div>
+                <button onclick="closeModal('enrollModal')" class="text-slate-400 hover:text-slate-700"><i class="ph ph-x text-xl"></i></button>
+            </div>
+            <div class="modal-body bg-slate-50 p-6">
+                <div class="p-4 bg-white border rounded-xl">
+                    <h3 class="font-bold text-brand-dark text-lg" id="modalCourseCode">--</h3>
+                    <p class="text-sm font-semibold text-slate-800 mt-1" id="modalCourseTitle">--</p>
+                    <p class="text-xs text-slate-500 mt-2 italic" id="modalCourseLecturer">--</p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button onclick="closeModal('enrollModal')" class="btn btn-secondary !h-11 !text-sm">Cancel</button>
+                <button id="confirmEnrollBtn" class="btn btn-primary !h-11 !text-sm shadow-md">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = "https://examguide.onrender.com/api"; 
+        let targetEnrollId = null;
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            initializeLayoutEngine();
+            renderCalendar(); 
+            const token = localStorage.getItem('token');
+            if(!token) {
+                alert("Session expired. Please log in again.");
+                window.location.href = "/login.html"; 
+                return;
+            }
+
+            showLoader();
+            try {
+                // Fetch all fundamental dashboard information at once
+                await Promise.all([
+                    loadProfileData(),
+                    loadDashboardStats(),
+                    loadCatalog(),
+                    loadEnrolledCourses(),
+                    loadTutorRequests()
+                ]);
+            } catch (err) {
+                console.error("Data loading sequence encountered an issue:", err);
+            } finally {
+                hideLoader();
+            }
+        });
+        
+        function renderCalendar() {
+            const cal = document.getElementById('calendarWidget');
+            if (!cal) return;
+
+            const date = new Date();
+            const month = date.getMonth();
+            const year = date.getFullYear();
+            const firstDay = new Date(year, month, 1).getDay();
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+            let html = `
+                <div class="flex justify-between items-center mb-4">
+                    <h4 class="font-bold text-slate-800">${monthNames[month]} ${year}</h4>
+                    <div class="flex gap-2">
+                        <button class="p-1.5 rounded bg-slate-50 hover:bg-slate-100 border text-slate-600 transition-colors"><i class="ph ph-caret-left"></i></button>
+                        <button class="p-1.5 rounded bg-slate-50 hover:bg-slate-100 border text-slate-600 transition-colors"><i class="ph ph-caret-right"></i></button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                    <div>Su</div><div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div>
+                </div>
+                <div class="grid grid-cols-7 gap-1 text-center text-sm font-medium">
+            `;
+
+            for (let i = 0; i < firstDay; i++) {
+                html += `<div class="p-2"></div>`;
+            }
+
+            for (let i = 1; i <= daysInMonth; i++) {
+                const currentDayOfWeek = new Date(year, month, i).getDay();
+                let bgClass = "text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors";
+                let indicator = "";
+
+                if (currentDayOfWeek >= 1 && currentDayOfWeek <= 3) {
+                    indicator = `<div class="w-1.5 h-1.5 rounded-full bg-blue-500 mx-auto mt-1 shadow-sm" title="CHM202 Organic Chemistry (DE-BRAINSTORMERS TUTORIALS)"></div>`;
+                } else if (currentDayOfWeek >= 4 && currentDayOfWeek <= 6) {
+                    indicator = `<div class="w-1.5 h-1.5 rounded-full bg-emerald-500 mx-auto mt-1 shadow-sm" title="CHM102 Organic Chemistry (DE-BRAINSTORMERS TUTORIALS)"></div>`;
+                }
+
+                if (i === date.getDate()) {
+                    bgClass = "bg-brand-active text-white rounded-lg font-bold shadow-md";
+                    indicator = indicator.replace('bg-blue-500', 'bg-white').replace('bg-emerald-500', 'bg-white');
+                    if(!indicator) indicator = `<div class="w-1.5 h-1.5 rounded-full bg-white/50 mx-auto mt-1"></div>`;
+                }
+
+                html += `
+                    <div class="py-1.5 flex flex-col items-center justify-center min-h-[40px] ${bgClass}">
+                        <span>${i}</span>
+                        ${indicator}
+                    </div>
+                `;
+            }
+
+            html += `</div>
+                <div class="mt-5 pt-4 border-t border-slate-100 flex flex-col gap-2.5">
+                    <div class="flex items-center gap-2.5 text-xs text-slate-600 font-medium">
+                        <div class="w-3 h-3 rounded-md bg-blue-500 shadow-sm shrink-0"></div> 
+                        <span>CHM202 (Organic Chemistry)</span>
+                    </div>
+                    <div class="flex items-center gap-2.5 text-xs text-slate-600 font-medium">
+                        <div class="w-3 h-3 rounded-md bg-emerald-500 shadow-sm shrink-0"></div> 
+                        <span>CHM102 (Organic Chemistry)</span>
+                    </div>
+                </div>
+            `;
+            cal.innerHTML = html;
+        }
+
+        function showLoader() {
+            const loader = document.getElementById('dataLoader');
+            loader.classList.remove('hidden');
+            loader.style.display = 'flex';
+        }
+
+        function hideLoader() {
+            const loader = document.getElementById('dataLoader');
+            loader.classList.add('opacity-0');
+            setTimeout(() => {
+                loader.style.display = 'none';
+                loader.classList.remove('opacity-0');
+            }, 300);
+        }
+
+        function getHeaders() {
+            return {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${localStorage.getItem('token')}`
+            };
+        }
+
+        async function loadProfileData() {
+            try {
+                const res = await fetch(`${API_BASE}/auth/me`, { headers: getHeaders() });
+                if (!res.ok) throw new Error("Could not fetch user profile details");
+                const data = await res.json();
+                
+                const user = data.user || data; 
+                document.querySelectorAll(".dynamic-fullname").forEach(el => el.innerText = user.fullname || "Anonymous Student");
+                document.querySelectorAll(".dynamic-matric-level").forEach(el => el.innerText = `${user.studentId || 'No Matric'} • ${user.level || 'Unknown Level'}`);
+                document.querySelectorAll(".dynamic-firstname").forEach(el => el.innerText = (user.fullname || "Student").split(' ')[0]);
+                
+                const initials = user.fullname ? user.fullname.split(' ').map(n => n[0]).join('').slice(0,2).toUpperCase() : "ST";
+                document.querySelectorAll(".dynamic-avatar").forEach(el => el.innerText = initials);
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function loadDashboardStats() {
+    try {
+        const res = await fetch(`${API_BASE}/student/dashboard/stats`, { headers: getHeaders() });
+        if(res.ok) {
+            const data = await res.json();
+            const stats = data.stats || {};
+            
+            document.getElementById('statEnrolled').innerText = stats.enrolledCourses || 0;
+            document.getElementById('statAverage').innerText = `${stats.averageScore || 0}%`;
+            document.getElementById('statUpcoming').innerText = stats.upcomingExams || 0;
+            document.getElementById('statCompleted').innerText = stats.completedAssessments || 0;
+
+            const announcementsList = document.getElementById('announcementsList');
+            announcementsList.innerHTML = '';
+            
+            // ✅ Use dynamic announcements from backend
+            const announcements = data.announcements || [];
+            
+            if (announcements.length > 0) {
+                announcements.forEach(ann => {
+                    // Determine icon based on type
+                    let iconClass = 'ph-bell-ringing';
+                    let bgColor = 'bg-blue-50 text-blue-600';
+                    
+                    if (ann.type === 'assignment') {
+                        iconClass = 'ph-clipboard-text';
+                        bgColor = 'bg-purple-50 text-purple-600';
+                    } else if (ann.type === 'exam') {
+                        iconClass = 'ph-exam';
+                        bgColor = 'bg-orange-50 text-orange-600';
+                    }
+                    
+                    announcementsList.innerHTML += `
+                        <li class="p-4 hover:bg-slate-50 transition-colors flex gap-4 items-start">
+                            <div class="w-10 h-10 rounded-full ${bgColor} flex items-center justify-center shrink-0">
+                                <i class="ph ${iconClass} text-lg"></i>
+                            </div>
+                            <div>
+                                <h4 class="text-sm font-bold text-slate-900">${ann.title}</h4>
+                                <p class="text-xs text-slate-500 mt-1">${ann.message}</p>
+                                <span class="text-[10px] text-slate-400 mt-2 block">${ann.date}</span>
+                            </div>
+                        </li>
+                    `;
+                });
+            } else {
+                announcementsList.innerHTML = `
+                    <li class="p-6 text-center text-sm text-slate-500">
+                        <i class="ph ph-bell text-3xl text-slate-300 mb-2 block"></i>
+                        No new announcements yet. Check back soon for new assignments and exams!
+                    </li>
+                `;
+            }
+        }
+    } catch(e) { 
+        console.error("Error loading dashboard stats:", e); 
+    }
+}
+
+        async function loadTutorRequests() {
+            const grid = document.getElementById('tutorRequestsGrid');
+            if (!grid) return;
+            try {
+                const res = await fetch(`${API_BASE}/tutors/my-requests`, { headers: getHeaders() });
+                if (!res.ok) throw new Error('Unable to load tutor request history.');
+                const data = await res.json();
+                const requests = data.requests || [];
+                if (!requests.length) {
+                    grid.innerHTML = '<div class="col-span-full rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">You have not requested a tutor yet. Browse TutorConnect to get started.</div>';
+                    return;
+                }
+                grid.innerHTML = requests.map(request => {
+                    const status = String(request.status || 'pending').toLowerCase();
+                    const style = status === 'accepted' ? 'bg-emerald-50 text-emerald-700' : status === 'rejected' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700';
+                    const label = status === 'accepted' ? 'Approved' : status === 'rejected' ? 'Declined' : 'Pending';
+                    return `<article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-premium"><div class="flex items-start justify-between gap-3"><div><h4 class="font-bold text-slate-900">${escapeText(request.tutorName || 'Tutor')}</h4><p class="mt-1 text-xs text-slate-500">${escapeText(request.subject || 'Academic support')}</p></div><span class="rounded-full px-3 py-1 text-[10px] font-bold ${style}">${label}</span></div><p class="mt-3 text-xs text-slate-500">${escapeText(request.message || 'Tutor request submitted.')}</p><p class="mt-3 text-[10px] text-slate-400">${request.createdAt ? new Date(request.createdAt).toLocaleDateString() : ''}</p>${status === 'accepted' ? '<p class="mt-3 text-xs font-semibold text-emerald-700"><i class="ph ph-check-circle mr-1"></i>You can now view this tutor’s courses in Course Catalog.</p>' : ''}</article>`;
+                }).join('');
+            } catch (error) {
+                grid.innerHTML = `<div class="col-span-full rounded-xl bg-rose-50 p-5 text-sm text-rose-700">${escapeText(error.message)}</div>`;
+            }
+        }
+        function escapeText(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+        async function loadCatalog() {
+            try {
+                const res = await fetch(`${API_BASE}/student/courses/catalog`, { headers: getHeaders() });
+                if(!res.ok) return;
+                const data = await res.json();
+                const grid = document.getElementById('catalogGrid');
+                grid.innerHTML = '';
+
+                data.catalog.forEach(course => {
+                    const card = document.createElement('div');
+                    // Padding and typography modified for mobile 2-grid display
+                    card.className = 'bg-white p-3 md:p-5 rounded-xl md:rounded-2xl border border-slate-200/60 shadow-premium flex flex-col catalog-card';
+                    card.dataset.search = `${course.code} ${course.title}`.toLowerCase();
+
+                    let btnHTML = course.enrolled 
+                        ? `<button disabled class="mt-auto w-full py-2 md:py-2.5 rounded-lg md:rounded-xl bg-slate-100 text-slate-400 font-bold text-[10px] md:text-xs cursor-not-allowed flex items-center justify-center gap-1.5 md:gap-2"><i class="ph ph-check-circle text-sm md:text-base"></i> Registered</button>`
+                        : `<button onclick="triggerEnrollment('${course._id}', '${course.code}', '${course.title}', '${course.lecturer}')" class="mt-auto w-full py-2 md:py-2.5 rounded-lg md:rounded-xl bg-brand-dark hover:bg-brand-active text-white font-bold text-[10px] md:text-xs transition-colors flex items-center justify-center gap-1.5 md:gap-2"><i class="ph ph-plus-circle text-sm md:text-base"></i> Register</button>`;
+
+                    card.innerHTML = `
+                        <div class="flex items-start justify-between mb-2 md:mb-3">
+                            <span class="badge badge-blue text-[10px] md:text-xs px-2 md:px-3">${course.code}</span>
+                            <span class="text-[10px] md:text-xs font-semibold text-slate-400">${course.level || 'General'}</span>
+                        </div>
+                        <h4 class="text-xs md:text-base font-bold text-slate-900 leading-snug mb-1">${course.title}</h4>
+                        <p class="text-[10px] md:text-xs text-slate-500 mb-3 flex-1 line-clamp-2 md:line-clamp-3">${course.desc || 'No further details available.'}</p>
+                        <div class="text-[9px] md:text-[11px] font-medium text-slate-400 pt-2 md:pt-3 pb-3 border-t border-slate-100 flex items-center gap-1">
+                            <i class="ph ph-chalkboard-teacher"></i> <span class="truncate">${course.lecturer}</span>
+                        </div>
+                        ${btnHTML}
+                    `;
+                    grid.appendChild(card);
+                });
+            } catch (err) { console.error(err); }
+        }
+
+        async function loadEnrolledCourses() {
+            try {
+                const res = await fetch(`${API_BASE}/student/courses/enrolled`, { headers: getHeaders() });
+                if(!res.ok) return;
+                const data = await res.json();
+                const grid = document.getElementById('enrollmentsGrid');
+                grid.innerHTML = '';
+
+                if(data.enrolledCourses.length === 0) {
+                    grid.innerHTML = `<div class="col-span-full p-8 text-center bg-white rounded-2xl border border-dashed text-slate-500 text-sm">No registered courses available yet.</div>`;
+                    return;
+                }
+
+                data.enrolledCourses.forEach(course => {
+                    const card = document.createElement('div');
+                    card.className = 'bg-white p-5 rounded-2xl border border-slate-200/60 shadow-premium flex flex-col sm:flex-row sm:items-center justify-between gap-4';
+                    card.innerHTML = `
+                        <div class="flex items-start gap-4">
+                            <div class="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mt-0.5 shrink-0"><i class="ph ph-books text-2xl"></i></div>
+                            <div>
+                                <h4 class="text-base font-bold text-slate-900">${course.code}</h4>
+                                <p class="text-xs text-slate-500 font-medium">${course.title}</p>
+                            </div>
+                        </div>
+                        <button onclick="enterWorkspace('${course._id}')" class="px-5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-xs hover:text-brand-active flex items-center justify-center gap-2 shadow-sm shrink-0">
+                            Open <i class="ph ph-arrow-right"></i>
+                        </button>
+                    `;
+                    grid.appendChild(card);
+                });
+            } catch (err) { console.error(err); }
+        }
+
+        function triggerEnrollment(id, code, title, lecturer) {
+            targetEnrollId = id;
+            document.getElementById('modalCourseCode').innerText = code;
+            document.getElementById('modalCourseTitle').innerText = title;
+            document.getElementById('modalCourseLecturer').innerText = `Handled by ${lecturer}`;
+            openModal('enrollModal');
+        }
+
+        document.getElementById('confirmEnrollBtn').addEventListener('click', async () => {
+            if(!targetEnrollId) return;
+            showLoader();
+            try {
+                const res = await fetch(`${API_BASE}/student/courses/${targetEnrollId}/enroll`, {
+                    method: "POST",
+                    headers: getHeaders()
+                });
+                const data = await res.json();
+                if(res.ok) {
+                    showStatus(data.message || "Registration successful", 'success');
+                    closeModal('enrollModal');
+                    await Promise.all([
+                        loadDashboardStats(),
+                        loadCatalog(),
+                        loadEnrolledCourses()
+                    ]);
+                } else {
+                    showStatus(data.message || "Registration failed", 'error');
+                }
+            } catch (err) { 
+                showStatus("Server connection failed", 'error'); 
+            } finally {
+                hideLoader();
+            }
+        });
+
+        function enterWorkspace(id) {
+            window.location.href = `courseWorkspace.html?courseId=${id}`;
+        }
+
+        function filterCatalog() {
+            const val = document.getElementById('catalogSearch').value.toLowerCase();
+            document.querySelectorAll('.catalog-card').forEach(c => {
+                c.style.display = c.dataset.search.includes(val) ? "" : "none";
+            });
+        }
+
+        function handleLogout() {
+            localStorage.removeItem('token');
+            window.location.href = "/login.html";
+        }
+
+        function showStatus(msg, type = 'info') {
+            const b = document.getElementById('statusBanner');
+            b.className = `rounded-xl p-4 flex items-center gap-3 text-sm font-medium border mb-4 shadow-sm ${type==='error'?'bg-red-50 text-red-700 border-red-100':'bg-emerald-50 text-emerald-700 border-emerald-100'}`;
+            b.innerHTML = `<i class="ph ${type==='error'?'ph-warning-circle':'ph-check-circle'} text-lg"></i> ${msg}`;
+            b.classList.remove('hidden');
+            setTimeout(() => b.classList.add('hidden'), 4000);
+        }
+
+        function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+        function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+        function switchTab(tabId, targetEl = null) {
+            document.querySelectorAll('.section-container').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`${tabId}Section`).classList.remove('hidden');
+
+            document.querySelectorAll('.sidebar-link').forEach(l => {
+                l.classList.remove('bg-brand-active', 'text-white');
+                l.classList.add('text-slate-300');
+                if(l.querySelector('.indicator')) l.querySelector('.indicator').classList.add('opacity-0');
+            });
+
+            if(!targetEl) targetEl = Array.from(document.querySelectorAll('.sidebar-link')).find(l => l.getAttribute('href') === `#${tabId}`);
+            if(targetEl) {
+                targetEl.classList.add('bg-brand-active', 'text-white');
+                if(targetEl.querySelector('.indicator')) targetEl.querySelector('.indicator').classList.remove('opacity-0');
+            }
+
+            document.querySelectorAll('.mobile-nav-item').forEach(el => el.classList.remove('active'));
+            if(document.getElementById(`mobNav-${tabId}`)) document.getElementById(`mobNav-${tabId}`).classList.add('active');
+
+            closeMobileSidebar();
+        }
+
+        function initializeLayoutEngine() {
+            const s = document.getElementById('sidebar');
+            const o = document.getElementById('sidebar-overlay');
+            document.getElementById('mobile-menu-btn')?.addEventListener('click', () => { s.classList.replace('sidebar-hidden','sidebar-visible'); o.classList.remove('hidden'); });
+            document.getElementById('sidebar-close-btn')?.addEventListener('click', closeMobileSidebar);
+            o?.addEventListener('click', closeMobileSidebar);
+        }
+        function closeMobileSidebar() {
+            document.getElementById('sidebar').classList.replace('sidebar-visible','sidebar-hidden');
+            document.getElementById('sidebar-overlay').classList.add('hidden');
+        }
+        document.getElementById('sidebarSearch')?.addEventListener('input', function(e) {
+    const searchTerm = e.target.value.toLowerCase();
+    const sidebarLinks = document.querySelectorAll('.sidebar-link');
+    
+    sidebarLinks.forEach(link => {
+        const text = link.textContent.toLowerCase();
+        if(text.includes(searchTerm)) {
+            link.style.display = 'flex';
+        } else {
+            link.style.display = 'none';
+        }
+    });
+});
+    </script>
+</body>
+</html>
