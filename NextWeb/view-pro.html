@@ -920,7 +920,7 @@
         input.placeholder = "Search or select your institution";
         const institution = user.institution;
         const selectedId = referenceId(institution);
-        const selectedName = referenceName(institution) || (typeof institution === "string" ? institution : "");
+        const selectedName = institutionDisplayName(institution);
         let match = selectedId ? institutionCatalog.find(item => String(item._id || item.id) === String(selectedId)) : null;
         if (!match && selectedName) match = institutionCatalog.find(item => item.name?.toLowerCase() === selectedName.toLowerCase());
         input.value = match?.name || selectedName || "";
@@ -952,6 +952,29 @@
     function referenceName(value) {
       if (value && typeof value === "object") return value.name || value.title || "";
       return "";
+    }
+
+    // Resolve an institution whether /auth/me returns a populated document
+    // ({ _id, name }) or only the MongoDB ObjectId string.
+    function institutionDisplayName(value) {
+      const populatedName = referenceName(value);
+      if (populatedName) return populatedName;
+
+      const rawValue = typeof value === "string" ? value.trim() : referenceId(value);
+      if (!rawValue) return "";
+
+      // Older records may store the institution name directly.
+      const byName = institutionCatalog.find(item =>
+        String(item.name || "").toLowerCase() === rawValue.toLowerCase()
+      );
+      if (byName) return byName.name;
+
+      // Current records store an ObjectId reference. Resolve it through the
+      // catalogue so the UI never exposes the raw database ID.
+      const byId = institutionCatalog.find(item =>
+        String(item._id || item.id || "") === rawValue
+      );
+      return byId?.name || "";
     }
     async function loadAcademicOptions(user = {}) {
       const facultySelect = document.getElementById("input-faculty");
@@ -1038,7 +1061,9 @@
       }
       const institutionInput = document.getElementById("input-institution");
       if (institutionInput) {
-        institutionInput.value = referenceName(user.institution) || (typeof user.institution === "string" ? user.institution : "");
+        // The catalogue is loaded before this function runs. Resolve a raw
+        // ObjectId to its display name instead of putting the ID in the field.
+        institutionInput.value = institutionDisplayName(user.institution);
       }
       if (document.getElementById("input-program")) document.getElementById("input-program").value = user.program || `${user.level || ""} - ${referenceName(user.department) || (typeof user.department === "string" ? user.department : "")}`.trim();
       clearFormSkeletons();
