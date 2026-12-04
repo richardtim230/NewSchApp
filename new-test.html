@@ -288,15 +288,22 @@
                 });
                 const data = await resp.json();
                 if (resp.ok && data.user && data.user.username) {
-                    examSessionState.currentUser = data.user.username;
-                    examSessionState.currentUserId = data.user._id || data.user.id;
-                    const schoolName = resolveStudentSchoolName(data.user);
+                    const user = data.user;
+                    examSessionState.currentUser = user.username;
+                    // Keep the MongoDB document ID internally for API operations only.
+                    examSessionState.currentUserId = user._id || user.id || null;
+
+                    const [schoolName, generatedStudentId] = await Promise.all([
+                        resolveStudentSchoolName(user),
+                        resolveGeneratedStudentId(user)
+                    ]);
+
                     document.querySelectorAll('.schoolNameLabel').forEach(label => {
                         label.textContent = schoolName;
                         label.title = schoolName;
                     });
                     document.getElementById('headerStudentProfile').innerText =
-                        `CANDIDATE: ${examSessionState.currentUser} • ID: ${examSessionState.currentUserId || 'N/A'}`;
+                        `CANDIDATE: ${examSessionState.currentUser} • ID: ${generatedStudentId}`;
                 } else {
                     localStorage.removeItem('token');
                     window.location.href = "mock.html";
@@ -470,9 +477,29 @@
             document.getElementById('liveCountdown').innerText = "ERR!";
         }
 
-        function resolveStudentSchoolName(user) {
-            // The auth endpoint may return the school as a string or as a populated object.
-            const candidates = [
+        function getDisplayValue(value) {
+            if (typeof value === 'string' || typeof value === 'number') {
+                const text = String(value).trim();
+                // A 24-character hexadecimal value is a MongoDB ObjectId, not a display name/ID.
+                if (/^[a-f\d]{24}$/i.test(text)) return '';
+                return text;
+            }
+            if (value && typeof value === 'object') {
+                const nested = [
+                    value.name, value.schoolName, value.universityName, value.institutionName,
+                    value.displayName, value.label, value.matricNumber, value.matricNo,
+                    value.studentId, value.studentID, value.registrationNumber, value.admissionNumber
+                ];
+                for (const item of nested) {
+                    const resolved = getDisplayValue(item);
+                    if (resolved) return resolved;
+                }
+            }
+            return '';
+        }
+
+        async function resolveStudentSchoolName(user) {
+            const directCandidates = [
                 user?.schoolName, user?.universityName, user?.institutionName,
                 user?.school, user?.university, user?.institution,
                 user?.profile?.schoolName, user?.profile?.universityName,
@@ -480,13 +507,66 @@
                 user?.profile?.university, user?.profile?.institution
             ];
 
-            for (const candidate of candidates) {
-                const value = candidate && typeof candidate === 'object'
-                    ? (candidate.name || candidate.schoolName || candidate.universityName || candidate.institutionName)
-                    : candidate;
-                if (typeof value === 'string' && value.trim()) return value.trim();
+            for (const candidate of directCandidates) {
+                const name = getDisplayValue(candidate);
+                if (name) return name;
+            }
+
+            // Some auth responses contain only the institution ObjectId. Resolve it
+            // against the institution directory so the ObjectId is never shown as a name.
+            const institutionIds = [
+                user?.institutionId, user?.schoolId, user?.universityId,
+                user?.institution, user?.school, user?.university,
+                user?.institution?._id, user?.school?._id, user?.university?._id,
+                user?.profile?.institutionId, user?.profile?.schoolId,
+                user?.profile?.universityId
+            ].filter(Boolean).map(value => String(value));
+
+            if (institutionIds.length) {
+                try {
+                    const response = await fetch(API_URL + 'users/institutions', {
+                        headers: { Authorization: 'Bearer ' + token }
+                    });
+                    if (response.ok) {
+                        const payload = await response.json();
+                        const institutions = Array.isArray(payload) ? payload :
+                            (payload.institutions || payload.data || payload.results || []);
+                        const match = institutions.find(item =>
+                            institutionIds.includes(String(item._id || item.id || item.value || ''))
+                        );
+                        const matchedName = getDisplayValue(match);
+                        if (matchedName) return matchedName;
+                    }
+                } catch (error) {
+                    console.warn('Unable to resolve student institution name:', error);
+                }
             }
             return 'School not specified';
+        }
+
+        async function resolveGeneratedStudentId(user) {
+            // Check common generated student identifiers; deliberately exclude _id/id,
+            // which are MongoDB document identifiers.
+            const candidates = [
+                user?.studentId, user?.studentID, user?.student_id,
+                user?.matricNumber, user?.matricNo, user?.matric_number,
+                user?.registrationNumber, user?.registrationNo, user?.regNumber,
+                user?.matriculationNumber, user?.matriculationNo,
+                user?.admissionNumber, user?.admissionNo,
+                user?.schoolIdNumber, user?.institutionStudentId,
+                user?.candidateId, user?.studentNumber, user?.studentCode,
+                user?.uniqueStudentId, user?.generatedStudentId,
+                user?.profile?.studentId, user?.profile?.studentID,
+                user?.profile?.matricNumber, user?.profile?.matricNo,
+                user?.profile?.registrationNumber, user?.profile?.admissionNumber,
+                user?.profile?.candidateId, user?.profile?.studentNumber,
+                user?.student?.studentId, user?.student?.matricNumber
+            ];
+            for (const candidate of candidates) {
+                const value = getDisplayValue(candidate);
+                if (value) return value;
+            }
+            return 'Not provided';
         }
 
         function toggleMobileMatrixDrawer() {
