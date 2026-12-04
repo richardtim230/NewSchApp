@@ -199,6 +199,18 @@
     <!-- Scrollable Body Content Area -->
     <main id="appMain" class="flex-1 overflow-y-auto no-scrollbar">
 
+      <!-- Quick navigation shortcuts -->
+      <div class="grid grid-cols-2 gap-3 mb-5" aria-label="Quick navigation">
+        <a href="/wallet" class="flex items-center justify-center gap-2 rounded-2xl border border-blue-100 bg-white px-3 py-3 text-xs sm:text-sm font-extrabold text-blue-700 shadow-sm hover:bg-blue-50 active:scale-[.98] transition">
+          <span class="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50"><i class="ph ph-wallet text-lg"></i></span>
+          <span>Personal Wallet</span>
+        </a>
+        <a href="/s-dashboard" class="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-3 text-xs sm:text-sm font-extrabold text-slate-700 shadow-sm hover:bg-slate-50 active:scale-[.98] transition">
+          <span class="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100"><i class="ph ph-squares-four text-lg"></i></span>
+          <span>Central Dashboard</span>
+        </a>
+      </div>
+
       <!-- ==================== VIEW 1: EARNINGS / WITHDRAW ==================== -->
       <div id="view-earnings" class="space-y-6">
 
@@ -413,7 +425,7 @@
         <!-- History Summary Metric -->
         <div class="grid grid-cols-2 gap-3">
           <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-1">
-            <span class="text-[11px] font-semibold text-slate-400">Total Withdrawn</span>
+            <span class="text-[11px] font-semibold text-slate-400">Total Transaction</span>
             <p id="totalWithdrawnMetric" class="text-base font-extrabold text-slate-900">₦0.00</p>
           </div>
           <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-1">
@@ -690,12 +702,11 @@
                 <div class="space-y-0.5">
                   <h4 class="text-xs font-bold text-slate-900">Write an Article</h4>
                   <p class="text-[10px] text-slate-400 font-medium">Write and publish an educational article</p>
-                  <span class="inline-block text-[9px] font-bold text-orange-600 bg-orange-50 px-2 py-0.5 rounded-full">200 pts</span>
                 </div>
               </div>
-              <button onclick="showToast('Editor opening...')" class="px-5 py-2 bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 text-xs font-bold rounded-xl transition shrink-0">
+              <a href="/blogger-dashboard" class="px-5 py-2 bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 text-xs font-bold rounded-xl transition shrink-0">
                 Start
-              </button>
+              </a>
             </div>
 
             <!-- Item 2 -->
@@ -709,12 +720,11 @@
                 <div class="space-y-0.5">
                   <h4 class="text-xs font-bold text-slate-900">Upload a Past Question</h4>
                   <p class="text-[10px] text-slate-400 font-medium">Upload past exam questions to share</p>
-                  <span class="inline-block text-[9px] font-bold text-teal-600 bg-teal-50 px-2 py-0.5 rounded-full">150 pts</span>
                 </div>
               </div>
-              <button onclick="showToast('Upload opening...')" class="px-5 py-2 bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 text-xs font-bold rounded-xl transition shrink-0">
+              <a href="../tutor/uploader.html" class="px-5 py-2 bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 text-xs font-bold rounded-xl transition shrink-0">
                 Start
-              </button>
+              </a>
             </div>
 
           </div>
@@ -1784,7 +1794,11 @@ document.addEventListener('DOMContentLoaded', () => {
         sessionStorage.getItem(`ad_watched_${cleanTaskId}`) === 'true';
 
       if (isVerified) {
-        setTimeout(() => toggleTaskModal(true, task), 300);
+        if (isDailyLoginTask(task)) {
+          setTimeout(() => completeVerifiedDailyLogin(task), 300);
+        } else {
+          setTimeout(() => toggleTaskModal(true, task), 300);
+        }
       }
     } catch (err) {
       console.error('Failed to restore modal state:', err);
@@ -1792,11 +1806,59 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
+function taskIsDaily(task) {
+  const frequency = String(task.frequency || task.repeat || task.meta?.frequency || '').toLowerCase();
+  const label = `${task.title || ''} ${task.activityType || task.activity || task.meta?.type || ''}`.toLowerCase();
+  return frequency === 'daily' || frequency === 'day' || Boolean(task.isDaily || task.daily || task.meta?.isDaily) || label.includes('daily');
+}
+
+function taskCompletionStorageKey(task) {
+  const id = String(task._id || task.id || '');
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  return `examcompass_task_awarded:${id}:${taskIsDaily(task) ? day : 'once'}`;
+}
+
+function taskAlreadyAwardedLocally(task) {
+  try { return localStorage.getItem(taskCompletionStorageKey(task)) === 'true'; }
+  catch (_) { return false; }
+}
+
+function rememberTaskAwarded(task) {
+  try { localStorage.setItem(taskCompletionStorageKey(task), 'true'); }
+  catch (err) { console.warn('Could not persist task completion locally:', err); }
+}
+
+function isDailyLoginTask(task) {
+  const text = `${task.title || ''} ${task.activityType || task.activity || task.meta?.type || ''}`.toLowerCase();
+  return text.includes('daily login') || text.includes('login daily') || text.includes('daily sign in') || text.includes('daily check-in');
+}
+
+async function completeVerifiedDailyLogin(task) {
+  if (!task || !isDailyLoginTask(task)) return false;
+  if (taskAlreadyAwardedLocally(task)) return true;
+  const id = String(task._id || task.id || '');
+  if (!id) return false;
+  try {
+    const result = await TaskService.completeTask(id);
+    rememberTaskAwarded(task);
+    sessionStorage.removeItem('pending_restore_task');
+    showToast(result.message || 'Daily login verified and reward credited!');
+    await Promise.all([fetchBalanceData(true), fetchHistoryData(true)]);
+    await loadUserTasks();
+    return true;
+  } catch (err) {
+    console.error('Daily login reward could not be confirmed:', err);
+    showToast(err.message || 'Login verified, but the reward could not be confirmed. Please try again.');
+    return false;
+  }
+}
+
 function createTaskCard(task) {
   const id = task._id || task.id;
   const status = (task.status || '').toLowerCase();
   const activity = task.activityType || (task.meta && task.meta.type) || 'task';
-  const isDone = status === 'completed' || status === 'rewarded' || status === 'done';
+  const isDone = ['completed', 'rewarded', 'done'].includes(status) || taskAlreadyAwardedLocally(task);
 
   const pts = task.points || (task.meta && task.meta.points) || 0;
   const title = task.title || (task.meta && task.meta.title) || activity.replace(/_/g, ' ');
@@ -1856,6 +1918,7 @@ function createTaskCard(task) {
 
       try {
         const data = await TaskService.completeTask(id);
+        rememberTaskAwarded(task);
         doBtn.classList.remove("bg-blue-600", "text-white");
         doBtn.classList.add("bg-slate-100", "text-slate-400");
         doBtn.textContent = "Done";
@@ -1870,6 +1933,7 @@ function createTaskCard(task) {
             fetchHistoryData(true)
           ]);
         }
+        await loadUserTasks();
       } catch (err) {
         console.error('Task complete error:', err);
         if (typeof showToast === 'function') showToast(err.message || "Could not complete task");
