@@ -176,7 +176,7 @@
 
         <!-- Mobile Drawer Action Bar Layout module -->
         <div class="lg:hidden bg-white border-t border-slate-200 h-16 shrink-0 flex items-center justify-between px-4 z-30 shadow-floating">
-            <button data-drawer-target="mobileMatrixDrawer" data-drawer-toggle="mobileMatrixDrawer" class="flex items-center gap-2 bg-slate-100 px-3 py-2 rounded-xl text-slate-700 text-xs font-bold transition-all hover:bg-slate-200">
+            <button type="button" onclick="toggleMobileMatrixDrawer()" aria-controls="mobileMatrixDrawer" aria-expanded="false" id="mobileOverviewToggle" class="flex items-center gap-2 bg-slate-100 px-3 py-2 rounded-xl text-slate-700 text-xs font-bold transition-all hover:bg-slate-200">
                 <i class="ph-bold ph-squares-four text-base"></i> Overview Map (<span id="mobileCountSummary">0/0</span>)
             </button>
             <button onclick="triggerExamSubmission()" id="btnSubmitMobile" class="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-all flex items-center gap-1.5 shadow-sm">
@@ -186,10 +186,11 @@
     </div>
 
     <!-- Mobile Drawer Panel Canvas Overlay Content Sheet -->
-    <div id="mobileMatrixDrawer" class="fixed bottom-0 left-0 right-0 z-40 w-full p-4 transition-transform translate-y-full bg-white rounded-t-3xl border-t border-slate-200 h-[60vh] max-h-[60vh] overflow-hidden flex flex-col" tabindex="-1">
+    <div id="mobileMatrixBackdrop" class="fixed inset-0 z-[39] bg-slate-900/40 hidden" onclick="closeMobileMatrixDrawer()" aria-hidden="true"></div>
+    <div id="mobileMatrixDrawer" class="fixed bottom-0 left-0 right-0 z-40 w-full p-4 bg-white rounded-t-3xl border-t border-slate-200 h-[60vh] max-h-[60vh] overflow-hidden flex flex-col hidden" tabindex="-1" role="dialog" aria-modal="true" aria-label="Question Overview Map">
         <div class="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
             <h5 class="text-sm font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2"><i class="ph ph-list-numbers text-brand-active text-lg"></i> Question Overview Map</h5>
-            <button type="button" data-drawer-hide="mobileMatrixDrawer" class="text-slate-400 bg-transparent hover:bg-slate-100 hover:text-slate-900 rounded-lg text-sm w-8 h-8 inline-flex items-center justify-center">
+            <button type="button" onclick="closeMobileMatrixDrawer()" class="text-slate-400 bg-transparent hover:bg-slate-100 hover:text-slate-900 rounded-lg text-sm w-8 h-8 inline-flex items-center justify-center" aria-label="Close question overview map">
                 <i class="ph ph-x text-xl"></i>
             </button>
         </div>
@@ -228,7 +229,7 @@
                 <img src="logo.png" alt="OAU Logo" class="w-full h-full object-contain" />
             </div>
             <div class="min-w-0 flex-1">
-                <h4 class="text-[10px] lg:text-xs font-bold text-amber-400 uppercase tracking-widest leading-none mb-1 truncate">Obafemi Awolowo University</h4>
+                <h4 class="text-[10px] lg:text-xs font-bold text-amber-400 uppercase tracking-widest leading-none mb-1 truncate schoolNameLabel">Loading school...</h4>
                 <h3 class="text-sm font-bold text-white tracking-wide truncate" id="brandingExamTitle">Central Mock Test</h3>
                 <p class="text-[10px] text-blue-200 font-medium mt-0.5 opacity-90">Computer Based Testing Centre</p>
             </div>
@@ -289,7 +290,12 @@
                 if (resp.ok && data.user && data.user.username) {
                     examSessionState.currentUser = data.user.username;
                     examSessionState.currentUserId = data.user._id || data.user.id;
-                    document.getElementById('headerStudentProfile').innerText = 
+                    const schoolName = resolveStudentSchoolName(data.user);
+                    document.querySelectorAll('.schoolNameLabel').forEach(label => {
+                        label.textContent = schoolName;
+                        label.title = schoolName;
+                    });
+                    document.getElementById('headerStudentProfile').innerText =
                         `CANDIDATE: ${examSessionState.currentUser} • ID: ${examSessionState.currentUserId || 'N/A'}`;
                 } else {
                     localStorage.removeItem('token');
@@ -464,6 +470,44 @@
             document.getElementById('liveCountdown').innerText = "ERR!";
         }
 
+        function resolveStudentSchoolName(user) {
+            // The auth endpoint may return the school as a string or as a populated object.
+            const candidates = [
+                user?.schoolName, user?.universityName, user?.institutionName,
+                user?.school, user?.university, user?.institution,
+                user?.profile?.schoolName, user?.profile?.universityName,
+                user?.profile?.institutionName, user?.profile?.school,
+                user?.profile?.university, user?.profile?.institution
+            ];
+
+            for (const candidate of candidates) {
+                const value = candidate && typeof candidate === 'object'
+                    ? (candidate.name || candidate.schoolName || candidate.universityName || candidate.institutionName)
+                    : candidate;
+                if (typeof value === 'string' && value.trim()) return value.trim();
+            }
+            return 'School not specified';
+        }
+
+        function toggleMobileMatrixDrawer() {
+            const drawer = document.getElementById('mobileMatrixDrawer');
+            if (!drawer.classList.contains('hidden')) {
+                closeMobileMatrixDrawer();
+                return;
+            }
+            drawer.classList.remove('hidden');
+            document.getElementById('mobileMatrixBackdrop').classList.remove('hidden');
+            document.getElementById('mobileOverviewToggle')?.setAttribute('aria-expanded', 'true');
+            document.body.classList.add('overflow-hidden');
+        }
+
+        function closeMobileMatrixDrawer() {
+            document.getElementById('mobileMatrixDrawer').classList.add('hidden');
+            document.getElementById('mobileMatrixBackdrop').classList.add('hidden');
+            document.getElementById('mobileOverviewToggle')?.setAttribute('aria-expanded', 'false');
+            document.body.classList.remove('overflow-hidden');
+        }
+
         function injectAdaptiveBrandingCards() {
             const template = document.getElementById('oauBrandingCardTemplate');
             
@@ -540,10 +584,7 @@
                     matrixButton.className = "h-11 w-full rounded-xl border text-xs font-bold transition-all flex items-center justify-center tracking-tight";
                     matrixButton.onclick = () => {
                         jumpToQuestionIndex(idx);
-                        if(targetGrid.id === 'mobileMatrixGrid' && window.FlowbiteInstances) {
-                            const drawerInst = window.FlowbiteInstances.getInstance('drawer', 'mobileMatrixDrawer');
-                            if(drawerInst) drawerInst.hide();
-                        }
+                        if (targetGrid.id === 'mobileMatrixGrid') closeMobileMatrixDrawer();
                     };
                     targetGrid.appendChild(matrixButton);
                 });
