@@ -2684,6 +2684,24 @@ footer{margin-left:270px}
 .exam-classification span.level{background:#edf9f4;color:#16815d}
 @media(max-width:768px){.advanced-filter-grid{grid-template-columns:1fr 1fr}.advanced-filter-panel{padding:15px}.exam-info-boxes{gap:4px;padding:9px}.exam-info-box{padding:8px 3px}.exam-info-box-value{font-size:13px}.exam-info-box.category-box .exam-info-box-value{font-size:12px}}
 @media(max-width:380px){.advanced-filter-grid{grid-template-columns:1fr}.exam-info-boxes{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Course code modal */
+.course-code-modal{display:none;position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:20px}
+.course-code-modal.open{display:flex}
+.course-code-backdrop{position:absolute;inset:0;background:rgba(15,23,42,.68);backdrop-filter:blur(4px)}
+.course-code-dialog{position:relative;z-index:1;width:min(100%,460px);background:#fff;border-radius:20px;padding:32px;box-shadow:0 24px 70px rgba(0,0,0,.25);animation:courseModalIn .2s ease-out}
+@keyframes courseModalIn{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+.course-code-close{position:absolute;right:16px;top:16px;width:36px;height:36px;border:0;border-radius:50%;background:#f1f5f9;color:#475569;cursor:pointer}
+.course-code-modal-icon{width:54px;height:54px;border-radius:16px;background:#eff6ff;color:#2563eb;display:grid;place-items:center;font-size:22px;margin-bottom:18px}
+.course-code-dialog h2{font-size:24px;font-weight:800;color:#0f172a;margin-bottom:10px}
+.course-code-dialog p{font-size:14px;line-height:1.65;color:#64748b;margin-bottom:22px}
+.course-code-dialog label{display:block;font-size:13px;font-weight:700;color:#334155;margin-bottom:8px}
+.course-code-dialog input{width:100%;height:50px;border:1px solid #cbd5e1;border-radius:10px;padding:0 14px;font-size:15px;outline:none;text-transform:uppercase}
+.course-code-dialog input:focus{border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.12)}
+.course-code-error{min-height:20px;margin:7px 0;color:#dc2626;font-size:13px}
+.course-code-submit{width:100%;height:48px;border:0;border-radius:10px;background:linear-gradient(135deg,#2563eb,#60a5fa);color:#fff;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px}
+.course-code-submit:disabled{opacity:.65;cursor:wait}
+@media(max-width:480px){.course-code-dialog{padding:26px 20px;border-radius:16px}.course-code-dialog h2{font-size:21px}}
 </style>
 </head>
 <body>
@@ -2768,7 +2786,7 @@ footer{margin-left:270px}
           <h1 class="hero-title">Practice Exams Across All Campuses</h1>
           <p class="hero-subtitle">Practice with our comprehensive collection of mock tests and past questions. Choose from CBT, theory, or hybrid exams.</p>
           <div class="hero-cta">
-            <a href="mock-access" class="hero-btn primary">Start Test Now</a>
+            <button type="button" class="hero-btn primary" id="openCourseCodeModal">Enter Course Code</button>
           </div>
         </div>
       </section>
@@ -2954,10 +2972,26 @@ footer{margin-left:270px}
   </div>
 
   <!-- Footer -->
-  <footer>
+  <!-- Course code entry modal -->
+<div class="course-code-modal" id="courseCodeModal" aria-hidden="true">
+  <div class="course-code-backdrop" data-close-course-modal></div>
+  <section class="course-code-dialog" role="dialog" aria-modal="true" aria-labelledby="courseCodeTitle">
+    <button type="button" class="course-code-close" id="closeCourseCodeModal" aria-label="Close"><i class="fas fa-times"></i></button>
+    <div class="course-code-modal-icon"><i class="fas fa-key"></i></div>
+    <h2 id="courseCodeTitle">Enter Course Code</h2>
+    <p>Input the course code provided by your instructor in the field below. If you have not been given a course code, please look through the available exams or mock exams below.</p>
+    <form id="courseCodeForm">
+      <label for="courseCodeInput">Course code</label>
+      <input id="courseCodeInput" name="courseCode" type="text" placeholder="Enter your course code" autocomplete="off" required>
+      <div class="course-code-error" id="courseCodeError" role="alert"></div>
+      <button type="submit" class="course-code-submit" id="courseCodeSubmit"><i class="fas fa-arrow-right"></i> Find Exam</button>
+    </form>
+  </section>
+</div>
+\n<footer>
     <div class="footer-content">
       <div>
-        <h3>About OAU ExamGuard</h3>
+        <h3>About ExamCompass Africa</h3>
         <ul>
           <li><a href="#">About Us</a></li>
           <li><a href="#">Our Mission</a></li>
@@ -2991,7 +3025,7 @@ footer{margin-left:270px}
     </div>
     <div class="footer-divider"></div>
     <div class="footer-bottom">
-      <p>&copy; <span id="footerYear"></span> OAU ExamGuard Nigeria. All rights reserved. Your Exam, Our Priority.</p>
+      <p>&copy; <span id="footerYear"></span> ExamCompass Africa. All rights reserved. Your Exam, Our Priority.</p>
     </div>
   </footer>
 <nav class="mobile-bottom-nav" aria-label="Primary navigation">
@@ -3494,6 +3528,58 @@ function updateStats() {
   }
 }
 
+
+// Course-code lookup uses the same exam data and destination parameters as Start Practice.
+const courseCodeModal = document.getElementById("courseCodeModal");
+const courseCodeInput = document.getElementById("courseCodeInput");
+const courseCodeError = document.getElementById("courseCodeError");
+const courseCodeForm = document.getElementById("courseCodeForm");
+const courseCodeSubmit = document.getElementById("courseCodeSubmit");
+
+function openCourseCodeModal() {
+  courseCodeError.textContent = "";
+  courseCodeInput.value = "";
+  courseCodeModal.classList.add("open");
+  courseCodeModal.setAttribute("aria-hidden", "false");
+  document.body.style.overflow = "hidden";
+  setTimeout(() => courseCodeInput.focus(), 50);
+}
+function closeCourseCodeModal() {
+  courseCodeModal.classList.remove("open");
+  courseCodeModal.setAttribute("aria-hidden", "true");
+  document.body.style.overflow = "";
+}
+document.getElementById("openCourseCodeModal").addEventListener("click", openCourseCodeModal);
+document.getElementById("closeCourseCodeModal").addEventListener("click", closeCourseCodeModal);
+courseCodeModal.querySelectorAll("[data-close-course-modal]").forEach(el => el.addEventListener("click", closeCourseCodeModal));
+courseCodeForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const enteredCode = courseCodeInput.value.trim().replace(/\\s+/g, "").toUpperCase();
+  courseCodeError.textContent = "";
+  if (!enteredCode) {
+    courseCodeError.textContent = "Please enter the course code provided by your instructor.";
+    return;
+  }
+  const matchedExam = allExams.find(exam =>
+    String(exam.accessCode || exam.courseCode || exam.code || "").trim().replace(/\\s+/g, "").toUpperCase() === enteredCode
+  );
+  if (!matchedExam) {
+    courseCodeError.textContent = allExams.length
+      ? "No exam matches that course code. Please check the code and try again, or select an available mock exam below."
+      : "Exams are still loading. Please wait a moment and try again.";
+    return;
+  }
+  if (!matchedExam.accessCode) {
+    courseCodeError.textContent = "This exam does not have a valid access code. Please select it from the available exams below.";
+    return;
+  }
+  courseCodeSubmit.disabled = true;
+  courseCodeSubmit.innerHTML = '<span class="loading-spinner"></span> Opening exam...';
+  const examType = matchedExam.examType || "cbt";
+  const destination = `mock-access?accessCode=${encodeURIComponent(matchedExam.accessCode)}&courseCode=${encodeURIComponent(matchedExam.subject || "")}&type=${encodeURIComponent(examType)}`;
+  window.location.href = destination;
+});
+
 // ============ EVENT LISTENERS ============
 function syncAdvancedFilters() {
   advancedFilters.institution=document.getElementById("institutionFilter").value.trim();
@@ -3549,7 +3635,7 @@ document.getElementById("bottomNavMain").addEventListener("click",openBottomDraw
 document.getElementById("bottomNavMore").addEventListener("click",openBottomDrawer);
 document.getElementById("closeBottomDrawer").addEventListener("click",closeBottomDrawer);
 drawerBackdrop.addEventListener("click",closeBottomDrawer);
-document.addEventListener("keydown",e=>{if(e.key==="Escape")closeBottomDrawer();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeBottomDrawer();closeCourseCodeModal();}});
 document.querySelectorAll(".drawer-links a").forEach(a=>a.addEventListener("click",closeBottomDrawer));
 
 const footerYear = document.getElementById('footerYear');
