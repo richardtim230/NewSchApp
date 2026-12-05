@@ -897,159 +897,101 @@
         }  
     }  
 
-    // ==========================================
-    // 60-SECOND READING POINT ALLOCATION & TRACKER
-    // ==========================================
-
-    function decryptTaskPayload(cipherText) {
-        try {
-            const jsonStr = decodeURIComponent(atob(cipherText));
-            return JSON.parse(jsonStr);
-        } catch (err) {
-            console.error('Failed to decrypt task payload:', err);
-            return null;
-        }
+    // Article reading reward verification
+    function getAuthToken() {
+        return localStorage.getItem('token') || localStorage.getItem('authToken') ||
+            localStorage.getItem('accessToken') || localStorage.getItem('examguide_token') ||
+            sessionStorage.getItem('token') || sessionStorage.getItem('authToken') ||
+            sessionStorage.getItem('accessToken') || sessionStorage.getItem('examguide_token');
     }
 
-    function initActiveTaskTracker() {
-        const token = localStorage.getItem('token');
-        if (!token) {
-            console.log("User not logged in. Point allocation disabled.");
-            return;
-        }
+    async function completeArticleReading(postId) {
+        if (!postId || !/^[0-9a-fA-F]{24}$/.test(String(postId))) return;
+        const token = getAuthToken();
+        if (!token) return;
 
-        // Check if point award for this article was already claimed during session
-        if (sessionStorage.getItem(`article_awarded_${articleId}`)) {
-            console.log("Article reading reward already allocated for this article session.");
-            return;
-        }
+        const storageKey = `readingTask:${postId}`;
+        let readingTask;
+        try { readingTask = JSON.parse(localStorage.getItem(storageKey) || 'null'); }
+        catch (_) { readingTask = null; }
+        if (!readingTask || !readingTask.startedAt) return;
 
-        const encryptedSession = sessionStorage.getItem('active_task_session');
-        let taskSession = null;
-
-        if (encryptedSession) {
-            taskSession = decryptTaskPayload(encryptedSession);
-        }
-
-        // Setup 60 seconds reading requirement
-        const REQUIRED_READ_SECONDS = (taskSession && taskSession.requiredSeconds) ? taskSession.requiredSeconds : 60;
-        let remainingSeconds = REQUIRED_READ_SECONDS;
-        let isActive = true;
-        let inactivityTimer = null;
-        const INACTIVITY_THRESHOLD_MS = 15000;
-
-        // Show reading timer badge UI
         const timerBadge = document.getElementById('reading-timer-badge');
         const timerCount = document.getElementById('reading-timer-count');
+        const requiredSeconds = Math.max(15, Number(readingTask.requiredSeconds) || 120);
+        let remaining = Math.max(0, requiredSeconds - Math.floor((Date.now() - Number(readingTask.startedAt)) / 1000));
+
         if (timerBadge) {
             timerBadge.classList.remove('hidden');
             timerBadge.classList.add('flex');
-            if (timerCount) timerCount.textContent = `${remainingSeconds}s`;
         }
 
-        function abortTaskSession(reason) {
-            if (countdownInterval) clearInterval(countdownInterval);
-            if (inactivityTimer) clearTimeout(inactivityTimer);
-
-            window.removeEventListener('mousemove', resetInactivity);
-            window.removeEventListener('scroll', resetInactivity);
-            window.removeEventListener('keydown', resetInactivity);
-            document.removeEventListener('visibilitychange', handleVisibilityChange);
-
-            if (timerBadge) timerBadge.classList.add('hidden');
-            console.warn(`Task session aborted: ${reason}`);
-            showToast(`Reading timer paused: ${reason}`, 'error');
+        while (remaining > 0) {
+            if (timerCount) timerCount.textContent = `${remaining}s`;
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            remaining--;
         }
 
-        function resetInactivity() {
-            if (!isActive) return;
-            if (inactivityTimer) clearTimeout(inactivityTimer);
+        if (timerBadge) timerBadge.classList.add('hidden');
 
-            inactivityTimer = setTimeout(() => {
-                isActive = false;
-                abortTaskSession('Idle for too long.');
-            }, INACTIVITY_THRESHOLD_MS);
-        }
-
-        function handleVisibilityChange() {
-            if (document.hidden) {
-                isActive = false;
-                abortTaskSession('Tab switched or minimized.');
-            }
-        }
-
-        window.addEventListener('mousemove', resetInactivity);
-        window.addEventListener('scroll', resetInactivity);
-        window.addEventListener('keydown', resetInactivity);
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-
-        resetInactivity();
-
-        const countdownInterval = setInterval(async () => {
-            if (!isActive || document.hidden) return;
-
-            remainingSeconds--;
-
-            if (timerCount) timerCount.textContent = `${remainingSeconds}s`;
-
-            if (remainingSeconds <= 0) {
-                clearInterval(countdownInterval);
-                if (inactivityTimer) clearTimeout(inactivityTimer);
-                if (timerBadge) timerBadge.classList.add('hidden');
-
-                // Auto-trigger award point POST endpoint
-                await autoAllocateTaskPoints(taskSession);
-            }
-        }, 1000);
-    }
-
-    async function autoAllocateTaskPoints(taskSession) {
-        const token = localStorage.getItem('token');
-        if (!token) return;
-
-        const payloadTaskId = (taskSession && taskSession.taskId) ? taskSession.taskId : (articleId || 'standard_read');
-        const expectedPoints = (taskSession && taskSession.points) ? taskSession.points : 10;
-
+        // The server verifies its own task start time and awards the reward once.
         try {
-            const response = await fetch(`${API_URL}tasks/auto-allocate`, {
+            const response = await fetch(`${API_URL}tasks/reading/complete`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${token}`
                 },
-                body: JSON.stringify({
-                    taskId: payloadTaskId,
-                    postId: articleId,
-                    expectedPoints: expectedPoints,
-                    activity: 'article_reading_60s'
-                })
+                body: JSON.stringify({ postId })
             });
+            const result = await response.json().catch(() => ({}));
 
-            const data = await response.json();
-
-            if (response.ok && data.success) {
-                sessionStorage.removeItem('active_task_session');
-                sessionStorage.setItem(`article_awarded_${articleId}`, 'true');
-                if (payloadTaskId) sessionStorage.setItem(`task_completed_${payloadTaskId}`, 'true');
-
-                showToast(data.message || `🎉 ${expectedPoints} credit points awarded for reading 60s!`);
-            } else {
-                throw new Error(data.message || 'Allocation could not be processed.');
+            if (response.ok && result.success) {
+                localStorage.removeItem(storageKey);
+                sessionStorage.removeItem(`readingRewardSubmitted:${postId}`);
+                if (result.alreadyCompleted) {
+                    showToast(result.message || 'This article reward has already been credited.');
+                } else {
+                    showToast(result.message || `${result.pointsAwarded || 0} points credited for reading this article.`);
+                }
+                window.dispatchEvent(new CustomEvent('examguard:reading-rewarded', { detail: result }));
+                return;
             }
-        } catch (err) {
-            console.error('Auto-allocation error:', err);
-            sessionStorage.removeItem('active_task_session');
-            if (err.message && !err.message.includes('already completed')) {
-                showToast(err.message, 'error');
+
+            if (Number(result.remainingSeconds) > 0) {
+                if (timerBadge) {
+                    timerBadge.classList.remove('hidden');
+                    timerBadge.classList.add('flex');
+                }
+                if (timerCount) timerCount.textContent = `${result.remainingSeconds}s`;
+                await new Promise(resolve => setTimeout(resolve, Number(result.remainingSeconds) * 1000));
+                return completeArticleReading(postId);
             }
+
+            if (response.status === 401) {
+                showToast('Please sign in again to receive your reading reward.', 'error');
+                return;
+            }
+            if (response.status === 410) {
+                localStorage.removeItem(storageKey);
+            }
+            showToast(result.message || 'Reading reward could not be verified.', 'error');
+        } catch (error) {
+            console.error('Article reading reward error:', error);
+            showToast('Could not verify your reading reward. Reopen this article while signed in to retry.', 'error');
         }
+    }
+
+    function initArticleReadingReward() {
+        if (!articleId || !getAuthToken()) return;
+        completeArticleReading(articleId);
     }
 
     // Initialize Page
     document.addEventListener('DOMContentLoaded', () => {
         checkLoggedInUser();
         initArticle();
-        initActiveTaskTracker(); 
+        initArticleReadingReward(); 
     });  
 </script>
 </body>  
