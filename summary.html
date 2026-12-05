@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=0.85"/>
-    <title>OAU ExamGuard - Performance Summary</title>
+    <title>ExamCompass Africa - Performance Summary</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com"/>
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
@@ -83,11 +83,11 @@
     <aside id="sidebar" class="sidebar-hidden fixed lg:relative inset-y-0 left-0 w-[270px] bg-brand-dark h-screen text-white transition-transform duration-300 z-50 flex flex-col">
         <div class="flex flex-col items-center px-6 py-6 border-b border-white/10 shrink-0">
             <div class="w-24 h-24 mb-4">
-                <img src="logo.png" alt="OAU Logo" class="w-full h-full object-contain">
+                <img src="logo.png" alt="Institution logo" class="w-full h-full object-contain">
             </div>
             
             <div class="text-center">
-                <h1 class="font-bold text-lg leading-tight tracking-wide">OAU ExamGuard</h1>
+                <h1 class="font-bold text-lg leading-tight tracking-wide">ExamCompass Africa</h1>
                 <p class="text-[11px] text-blue-300 uppercase tracking-widest font-semibold mt-1">Results Summary</p>
             </div>
             
@@ -253,11 +253,11 @@
                         <div class="flex items-start justify-between gap-4 mb-4">
                             <div class="min-w-0">
                                 <h4 class="text-[10px] font-bold text-blue-300 uppercase tracking-widest leading-none mb-2">Institution</h4>
-                                <h3 class="text-sm font-bold text-white tracking-wide truncate">Obafemi Awolowo University</h3>
+                                <h3 class="text-sm font-bold text-white tracking-wide truncate" id="institutionNameLabel">Loading institution...</h3>
                                 <p class="text-[10px] text-blue-100 font-medium mt-1">Computer Based Testing</p>
                             </div>
                             <div class="w-12 h-12 bg-white rounded-xl flex items-center justify-center p-1.5 shadow-inner shrink-0 overflow-hidden">
-                                <img src="logo.png" alt="OAU Logo" class="w-full h-full object-contain" />
+                                <img src="logo.png" alt="Institution logo" class="w-full h-full object-contain" />
                             </div>
                         </div>
                         <div class="bg-white/10 border border-white/10 rounded-xl p-3 space-y-2 text-[11px] font-medium">
@@ -363,6 +363,74 @@
             overlay.classList.add('hidden');
         });
 
+        function getDisplayValue(value) {
+            if (typeof value === 'string' || typeof value === 'number') {
+                const text = String(value).trim();
+                // A 24-character hexadecimal value is a MongoDB ObjectId, not a display name/ID.
+                if (/^[a-f\d]{24}$/i.test(text)) return '';
+                return text;
+            }
+            if (value && typeof value === 'object') {
+                const nested = [
+                    value.name, value.schoolName, value.universityName, value.institutionName,
+                    value.displayName, value.label, value.matricNumber, value.matricNo,
+                    value.studentId, value.studentID, value.registrationNumber, value.admissionNumber
+                ];
+                for (const item of nested) {
+                    const resolved = getDisplayValue(item);
+                    if (resolved) return resolved;
+                }
+            }
+            return '';
+        }
+
+        async function resolveStudentSchoolName(user) {
+            const directCandidates = [
+                user?.schoolName, user?.universityName, user?.institutionName,
+                user?.school, user?.university, user?.institution,
+                user?.profile?.schoolName, user?.profile?.universityName,
+                user?.profile?.institutionName, user?.profile?.school,
+                user?.profile?.university, user?.profile?.institution
+            ];
+
+            for (const candidate of directCandidates) {
+                const name = getDisplayValue(candidate);
+                if (name) return name;
+            }
+
+            // Some auth responses contain only the institution ObjectId. Resolve it
+            // against the institution directory so the ObjectId is never shown as a name.
+            const institutionIds = [
+                user?.institutionId, user?.schoolId, user?.universityId,
+                user?.institution, user?.school, user?.university,
+                user?.institution?._id, user?.school?._id, user?.university?._id,
+                user?.profile?.institutionId, user?.profile?.schoolId,
+                user?.profile?.universityId
+            ].filter(Boolean).map(value => String(value));
+
+            if (institutionIds.length) {
+                try {
+                    const response = await fetch(API_URL + 'users/institutions', {
+                        headers: { Authorization: 'Bearer ' + token }
+                    });
+                    if (response.ok) {
+                        const payload = await response.json();
+                        const institutions = Array.isArray(payload) ? payload :
+                            (payload.institutions || payload.data || payload.results || []);
+                        const match = institutions.find(item =>
+                            institutionIds.includes(String(item._id || item.id || item.value || ''))
+                        );
+                        const matchedName = getDisplayValue(match);
+                        if (matchedName) return matchedName;
+                    }
+                } catch (error) {
+                    console.warn('Unable to resolve student institution name:', error);
+                }
+            }
+            return 'School not specified';
+        }
+
+
         // === FETCH USER ===
         async function fetchCurrentUser() {
             if (!token) return;
@@ -372,13 +440,22 @@
                 });
                 const data = await resp.json();
                 if (resp.ok && data.user && data.user.username) {
-                    currentUser = data.user.username;
+                    const user = data.user;
+                    currentUser = user.username;
                     document.getElementById('sidebarCandidateName').innerText = `CANDIDATE: ${currentUser}`;
+
+                    const institutionName = await resolveStudentSchoolName(user);
+                    const institutionLabel = document.getElementById('institutionNameLabel');
+                    if (institutionLabel) {
+                        institutionLabel.textContent = institutionName;
+                        institutionLabel.title = institutionName;
+                    }
                 } else {
                     localStorage.removeItem('token');
                     window.location.href = "mock.html";
                 }
             } catch (e) {
+                console.error('Unable to load current student profile:', e);
                 localStorage.removeItem('token');
                 window.location.href = "mock.html";
             }
