@@ -1,4 +1,4 @@
-const BACKEND_URL = (process.env.EXAMCOMPASS_BACKEND_URL || "https://examguard-8rxe.onrender.com").replace(/\/+$/, "");
+const BACKEND_URL = (process.env.EXAMCOMPASS_BACKEND_URL || "https://examguide.onrender.com").replace(/\/+$/, "");
 const DEFAULT_IMAGE = "https://res.cloudinary.com/da7o22rnq/image/upload/v1766033098/editor-uploads/hqkaws7fzstlyyuamlxf.png";
 
 function escapeHtml(value) {
