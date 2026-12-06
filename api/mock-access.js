@@ -1,5 +1,5 @@
 const BACKEND_URL = (process.env.EXAMCOMPASS_BACKEND_URL || "https://examguide.onrender.com").replace(/\/+$/, "");
-const PREVIEW_IMAGE_PATH = "/assets/examcompass-social-preview.png";
+const PREVIEW_IMAGE_PATH = "../assets/examcompass-social-preview.png";
 
 function escapeHtml(value) {
   return String(value ?? "")
