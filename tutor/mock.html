@@ -11,8 +11,8 @@
     <link rel="manifest" href="../manifest.json">
     <!-- Open Graph - Dynamic -->
     <meta name="referrer" content="no-referrer-when-downgrade" />
-    <meta property="og:title" content="ExamCompass Africa | Mock Tests, Marketplace, Blog & Student Community" id="og-title" />
-    <meta property="og:description" content="Join students for mock tests, past questions, blogging, and a safe student marketplace. Your exam, our priority." id="og-description" />
+    <meta property="og:title" content="ExamCompass Africa | Online Mock Exams & Exam Practice" id="og-title" />
+    <meta property="og:description" content="Access online mock exams and focused exam practice on ExamCompass Africa. Your exam, our priority." id="og-description" />
     <meta property="og:type" content="website" id="og-type" />
     <meta property="og:url" content="https://oau.examguard.com.ng/" id="og-url" />
     <meta property="og:image" content="https://res.cloudinary.com/da7o22rnq/image/upload/v1766033098/editor-uploads/hqkaws7fzstlyyuamlxf.png" id="og-image" />
@@ -22,8 +22,8 @@
     <!-- Twitter Card - Dynamic -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="ExamCompass Africa | Mock Tests, Marketplace, Blog" id="twitter-title" />
-    <meta name="twitter:description" content="Mock tests, past questions, marketplace, and blogging for students." id="twitter-description" />
-    <meta name="twitter:image" content="https://oau.examguard.com.ng/oaugate-1140x570.jpg" id="twitter-image" />
+    <meta name="twitter:description" content="Online mock exams and focused exam practice for students across Africa." id="twitter-description" />
+    <meta name="twitter:image" content="https://res.cloudinary.com/da7o22rnq/image/upload/v1766033098/editor-uploads/hqkaws7fzstlyyuamlxf.png" id="twitter-image" />
     <meta name="twitter:site" content="@ExamCompassAfrica" />
     <link rel="icon" type="image/png" href="../logo.png" />
 
@@ -54,64 +54,102 @@
             }
         });
 
-        // ============ DYNAMIC OG META TAGS ============
-        function updateOGMetaTags(courseCode, examInfo) {
+        // ============ URL-AWARE SOCIAL PREVIEW ============
+        // Browser metadata is updated from the shared exam URL. For WhatsApp/Facebook
+        // crawlers, the hosting server must also render these tags server-side.
+        function getShareableExamUrl() {
+            const url = new URL(window.location.href);
+            // Never place the private access code in canonical/social metadata.
+            url.searchParams.delete("accessCode");
+            url.searchParams.delete("redirect");
+            return url.toString();
+        }
+
+        function updateOGMetaTags(courseCode, examInfo = {}) {
             try {
-                const title = `${courseCode} Mock Exam | ExamCompass Africa`;
-                const totalQuestions = (examInfo?.totalQuestions || examInfo?.questions?.length || 0);
-                const duration = examInfo?.duration ? Math.round(examInfo.duration / 60) : 'Unknown';
-                
-                const description = `Access the ${courseCode} mock exam with ${totalQuestions} questions. ` +
-                                  `Duration: ${duration} mins. ${totalQuestions > 0 ? 'Prepare now!' : 'Test your knowledge!'} ` +
-                                  `Only 20 credits required. Join thousands of students.`;
+                const cleanCourse = String(courseCode || "Mock Exam").trim().toUpperCase();
+                const totalQuestions = Number(
+                    examInfo.totalQuestions ??
+                    examInfo.questions?.length ??
+                    examInfo.cbtCount + examInfo.theoryCount ??
+                    0
+                ) || 0;
+                const durationSeconds = Number(examInfo.duration || 0);
+                const duration = durationSeconds > 0
+                    ? `${Math.round(durationSeconds / 60)} minutes`
+                    : (examInfo.durationText || "Flexible practice");
+                const examType = String(examInfo.examType || "Mock Exam")
+                    .replace(/[_-]/g, " ").toUpperCase();
+                const questionText = totalQuestions > 0
+                    ? `${totalQuestions} questions`
+                    : "Practice questions";
+                const description = `${cleanCourse} ${examType.toLowerCase()} on ExamCompass Africa. ` +
+                    `${questionText}${durationSeconds > 0 ? ` • ${duration}` : ""}. ` +
+                    `Prepare with focused online exam practice.`;
 
-                const ogImageUrl = generateDynamicOGImage(courseCode, totalQuestions, examInfo?.examType);
+                const imageUrl = generateDynamicOGImage(
+                    cleanCourse,
+                    totalQuestions,
+                    examInfo.examType || "mock"
+                );
+                const shareUrl = getShareableExamUrl();
 
-                // Update all meta tags
-                document.getElementById('page-title').textContent = title;
-                document.getElementById('page-description').setAttribute('content', description);
-                document.getElementById('og-title').setAttribute('content', title);
-                document.getElementById('og-description').setAttribute('content', description);
-                document.getElementById('og-image').setAttribute('content', ogImageUrl);
-                document.getElementById('og-url').setAttribute('content', window.location.href);
-                document.getElementById('canonical-url').setAttribute('href', window.location.href);
+                const setMeta = (selector, value, attribute = "content") => {
+                    const el = document.querySelector(selector);
+                    if (el) el.setAttribute(attribute, value);
+                };
 
-                // Update Twitter tags
-                document.getElementById('twitter-title').setAttribute('content', title);
-                document.getElementById('twitter-description').setAttribute('content', description);
-                document.getElementById('twitter-image').setAttribute('content', ogImageUrl);
+                document.title = `${cleanCourse} Mock Exam | ExamCompass Africa`;
+                setMeta('#page-title', document.title, 'textContent');
+                setMeta('#page-description', description);
+                setMeta('#og-title', document.title);
+                setMeta('#og-description', description);
+                setMeta('#og-image', imageUrl);
+                setMeta('#og-url', shareUrl);
+                setMeta('#canonical-url', shareUrl, 'href');
+                setMeta('#twitter-title', document.title);
+                setMeta('#twitter-description', description);
+                setMeta('#twitter-image', imageUrl);
+                setMeta('meta[property="og:image:alt"]',
+                    `${cleanCourse} mock exam preview from ExamCompass Africa`);
 
-                console.log('OG tags updated:', { title, description, ogImageUrl });
+                return { title: document.title, description, imageUrl, shareUrl };
             } catch (error) {
-                console.error('Error updating OG tags:', error);
+                console.error("Unable to update exam share metadata:", error);
+                return null;
             }
         }
 
-        // ============ GENERATE DYNAMIC OG IMAGE ============
-        function generateDynamicOGImage(courseCode, questionCount, examType = 'hybrid') {
-            try {
-                const CLOUDINARY_BASE = "https://res.cloudinary.com/da7o22rnq/image/upload";
-                
-                const courseText = encodeURIComponent(courseCode);
-                const questionText = encodeURIComponent(`${questionCount} Questions`);
-                const typeText = encodeURIComponent(examType.toUpperCase());
-
-                const textLayers = [
-                    `l_text:Arial_80_bold:${courseText},c_fit,w_900,h_300,co_rgb:1e40af,g_north,y_80`,
-                    `l_text:Arial_40:${questionText},c_fit,w_900,h_100,co_rgb:666666,g_center,y_20`,
-                    `l_text:Arial_30_bold:${typeText},c_fit,w_900,h_100,co_rgb:ffd500,g_south,y_60`
-                ].join('/');
-
-                const imageUrl = `${CLOUDINARY_BASE}/c_scale,w_1200,h_630,b_auto/` +
-                                `${textLayers}/` +
-                                `v1766033098/editor-uploads/hqkaws7fzstlyyuamlxf.png`;
-
-                return imageUrl;
-            } catch (error) {
-                console.error('Error generating OG image:', error);
-                return 'https://res.cloudinary.com/da7o22rnq/image/upload/v1766033098/editor-uploads/hqkaws7fzstlyyuamlxf.png';
-            }
+        function generateDynamicOGImage(courseCode, questionCount, examType = "mock") {
+            const CLOUDINARY_BASE = "https://res.cloudinary.com/da7o22rnq/image/upload";
+            const safeText = value => encodeURIComponent(String(value).replace(/[\/,]/g, " ").slice(0, 45));
+            const courseText = safeText(courseCode || "EXAM PRACTICE");
+            const questionText = safeText(questionCount > 0 ? `${questionCount} QUESTIONS` : "MOCK EXAM PRACTICE");
+            const typeText = safeText(String(examType || "MOCK").replace(/[_-]/g, " ").toUpperCase());
+            const layers = [
+                `l_text:Arial_80_bold:${courseText},c_fit,w_1000,h_220,co_rgb:1e40af,g_north,y_100`,
+                `l_text:Arial_38_bold:${questionText},c_fit,w_1000,h_100,co_rgb:334155,g_center,y_20`,
+                `l_text:Arial_30_bold:${typeText},c_fit,w_1000,h_80,co_rgb:be9700,g_south,y_75`
+            ].join("/");
+            return `${CLOUDINARY_BASE}/c_fill,w_1200,h_630,b_rgb:ffffff/${layers}/v1766033098/editor-uploads/hqkaws7fzstlyyuamlxf.png`;
         }
+
+        // Read share details directly from URL parameters for direct links.
+        // Supported: courseCode or examCode, questions/totalQuestions, duration, examType.
+        (function initializeUrlSharePreview() {
+            const params = new URLSearchParams(window.location.search);
+            const courseCode = params.get("courseCode") || params.get("examCode") ||
+                params.get("subject") || params.get("title");
+            if (!courseCode) return;
+
+            const count = Number(params.get("totalQuestions") || params.get("questions") || 0);
+            const duration = Number(params.get("duration") || 0);
+            updateOGMetaTags(courseCode, {
+                totalQuestions: count,
+                duration: duration > 0 && duration < 1000 ? duration * 60 : duration,
+                examType: params.get("examType") || "mock"
+            });
+        })();
     </script>
     
     <!-- Tailwind CSS CDN -->
@@ -1334,6 +1372,14 @@ accessForm?.addEventListener('submit', async function(e) {
         const cbtCount = Array.isArray(cbtQuestions) ? cbtQuestions.length : 0;
         const theoryCount = Array.isArray(theoryQuestions) ? theoryQuestions.length : 0;
         const examType = determineExamType(cbtCount, theoryCount);
+        // Refresh the page's share metadata with the actual exam details once loaded.
+        updateOGMetaTags(courseCode, {
+            totalQuestions: cbtCount + theoryCount,
+            cbtCount,
+            theoryCount,
+            duration: Number(examSet.duration || 0),
+            examType
+        });
 
         const typeBadges = document.getElementById('exam-type-badges');
         const typeDisplay = document.getElementById('exam-type-display');
