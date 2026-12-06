@@ -563,7 +563,8 @@
         const slug = article.slug || slugifyTitle(article.title);
         return `${window.location.origin}${window.location.pathname}?slug=${encodeURIComponent(slug)}`;
     }
-    document.getElementById('canonical-url').setAttribute('href', articleId ? `${window.location.origin}${window.location.pathname}?id=${encodeURIComponent(articleId)}` : `${window.location.origin}${window.location.pathname}${requestedSlug ? '?slug=' + encodeURIComponent(requestedSlug) : ''}`);
+    const initialCanonical = document.getElementById('canonical-url');
+    if (initialCanonical) initialCanonical.setAttribute('href', articleId ? `${window.location.origin}${window.location.pathname}?id=${encodeURIComponent(articleId)}` : `${window.location.origin}${window.location.pathname}${requestedSlug ? '?slug=' + encodeURIComponent(requestedSlug) : ''}`);
 
     // Toast UI Notification Helper
     function showToast(message, type = 'success') {
@@ -797,23 +798,29 @@
             if (window.history && window.history.replaceState && requestedSlug !== (article.slug || slugifyTitle(article.title))) {
                 window.history.replaceState({}, '', currentArticleUrl);
             }
-            document.getElementById('canonical-url').setAttribute('href', currentArticleUrl);
-            document.querySelector('meta[property="og:url"]').setAttribute('content', currentArticleUrl);
-            document.querySelector('meta[property="twitter:url"]').setAttribute('content', currentArticleUrl);
-            
-            document.title = fullTitle;  
-            document.querySelector('meta[name="title"]').setAttribute("content", fullTitle);
-            document.querySelector('meta[name="description"]').setAttribute("content", cleanExcerpt);
-            document.querySelector('meta[name="keywords"]').setAttribute("content", [article.title, article.category, article.subject, article.topic, 'OAU', 'ExamGuard', 'Obafemi Awolowo University', 'Nigeria'].filter(Boolean).join(', '));
+            // Update optional SEO elements safely. Server-rendered social metadata may
+            // replace the canonical element, so never assume an element is present.
+            const safeSetMeta = (selector, attribute, value) => {
+                const element = document.querySelector(selector);
+                if (element) element.setAttribute(attribute, value);
+            };
+            safeSetMeta('#canonical-url', 'href', currentArticleUrl);
+            safeSetMeta('meta[property="og:url"]', 'content', currentArticleUrl);
+            safeSetMeta('meta[property="twitter:url"]', 'content', currentArticleUrl);
 
-            document.querySelector('meta[property="og:title"]').setAttribute("content", fullTitle);
-            document.querySelector('meta[property="og:description"]').setAttribute("content", cleanExcerpt);
-            document.querySelector('meta[property="og:image"]').setAttribute("content", imgUrl);
-            document.querySelector('meta[property="og:url"]').setAttribute("content", window.location.href);
+            document.title = fullTitle;
+            safeSetMeta('meta[name="title"]', 'content', fullTitle);
+            safeSetMeta('meta[name="description"]', 'content', cleanExcerpt);
+            safeSetMeta('meta[name="keywords"]', 'content', [article.title, article.category, article.subject, article.topic, 'OAU', 'ExamGuard', 'Obafemi Awolowo University', 'Nigeria'].filter(Boolean).join(', '));
 
-            document.querySelector('meta[property="twitter:title"]').setAttribute("content", fullTitle);
-            document.querySelector('meta[property="twitter:description"]').setAttribute("content", cleanExcerpt);
-            document.querySelector('meta[property="twitter:image"]').setAttribute("content", imgUrl);
+            safeSetMeta('meta[property="og:title"]', 'content', fullTitle);
+            safeSetMeta('meta[property="og:description"]', 'content', cleanExcerpt);
+            safeSetMeta('meta[property="og:image"]', 'content', imgUrl);
+            safeSetMeta('meta[property="og:url"]', 'content', currentArticleUrl);
+
+            safeSetMeta('meta[property="twitter:title"]', 'content', fullTitle);
+            safeSetMeta('meta[property="twitter:description"]', 'content', cleanExcerpt);
+            safeSetMeta('meta[property="twitter:image"]', 'content', imgUrl);
             
             // Populate Content  
             document.getElementById('article-title').textContent = article.title;  
