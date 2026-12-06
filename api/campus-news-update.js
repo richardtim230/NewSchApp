@@ -60,7 +60,7 @@ function setMeta(html, selector, value, attribute = "content") {
   const replacement = selector === "title"
     ? `<title>${safeValue}</title>`
     : selector === "canonical"
-      ? `<link rel="canonical" href="${safeValue}">`
+      ? `<link rel="canonical" id="canonical-url" href="${safeValue}">`
       : selector === "twCard"
         ? `<meta name="twitter:card" content="${safeValue}">`
         : `<meta ${selector.startsWith("og") ? "property" : "name"}="${selector.startsWith("og") ? ({ogTitle:"og:title",ogDescription:"og:description",ogImage:"og:image",ogUrl:"og:url",ogType:"og:type"}[selector]) : ({description:"description",twTitle:"twitter:title",twDescription:"twitter:description",twImage:"twitter:image"}[selector])}" content="${safeValue}">`;
