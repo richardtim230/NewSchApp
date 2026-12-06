@@ -1,5 +1,5 @@
 const BACKEND_URL = (process.env.EXAMCOMPASS_BACKEND_URL || "https://examguide.onrender.com").replace(/\/+$/, "");
-const DEFAULT_IMAGE = "https://res.cloudinary.com/da7o22rnq/image/upload/v1766033098/editor-uploads/hqkaws7fzstlyyuamlxf.png";
+const PREVIEW_IMAGE_PATH = "/assets/examcompass-social-preview.png";
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -19,26 +19,6 @@ function replaceMeta(html, selector, content) {
     ? `<link rel="${selector.value}" href="${safe}">`
     : `<meta ${selector.attribute}="${selector.value}" content="${safe}">`;
   return html.includes("</head>") ? html.replace("</head>", `  ${tag}\n</head>`) : html;
-}
-
-function cloudinaryText(text, fontSize, color, width, height) {
-  const encoded = encodeURIComponent(clean(text, 100)).replace(/%20/g, "%20");
-  return `l_text:Arial_${fontSize}_bold:${encoded},c_fit,w_${width},h_${height},co_rgb:${color}`;
-}
-
-// Creates a 1200x630 raster social card from the existing ExamCompass Cloudinary artwork.
-// Cloudinary performs the text rendering, so crawlers receive an actual image URL rather than HTML/SVG.
-function makePreviewImage({ title, course, duration, type }) {
-  const cloud = process.env.CLOUDINARY_CLOUD_NAME || "da7o22rnq";
-  const base = `https://res.cloudinary.com/${cloud}/image/upload`;
-  const layers = [
-    cloudinaryText("EXAMCOMPASS AFRICA", 34, "0B1B33", 1000, 60) + ",g_north,y_48",
-    cloudinaryText("MOCK EXAM", 26, "0B8F70", 1000, 50) + ",g_north,y_128",
-    cloudinaryText(title || course || "Mock Examination", 64, "102A43", 1040, 170) + ",g_center,y_5",
-    cloudinaryText(course ? `COURSE CODE  ${course}` : "ONLINE EXAM PRACTICE", 30, "FFFFFF", 950, 62) + ",g_south,y_145",
-    cloudinaryText(`${type}  •  ${duration ? `${duration} MINUTES` : "PRACTICE SESSION"}`, 28, "FFFFFF", 1000, 60) + ",g_south,y_65"
-  ].join("/");
-  return `${base}/c_fill,w_1200,h_630/${layers}/v1766033098/editor-uploads/hqkaws7fzstlyyuamlxf.png`;
 }
 
 function setTag(html, regex, replacement) {
@@ -66,7 +46,10 @@ export default async function handler(req, res) {
 
     let title = "ExamCompass Africa | Online Mock Exams & Exam Practice";
     let description = "Access online mock exams and focused exam practice on ExamCompass Africa.";
-    let imageUrl = DEFAULT_IMAGE;
+    // Use the clean, branded 1200x630 artwork bundled in /public/assets.
+    // An absolute URL is required because WhatsApp and other crawlers fetch OG images remotely.
+    const configuredPreviewImage = process.env.EXAMCOMPASS_SOCIAL_PREVIEW_IMAGE;
+    let imageUrl = configuredPreviewImage || `${origin}${PREVIEW_IMAGE_PATH}`;
 
     if (accessCode) {
       const metadataUrl = `${BACKEND_URL}/api/public/exam-preview?accessCode=${encodeURIComponent(accessCode)}`;
@@ -91,7 +74,7 @@ export default async function handler(req, res) {
 
         title = `${examName} Mock Exam | ExamCompass Africa`;
         description = `${subject}${course ? ` (${course})` : ""} ${type.toLowerCase()} mock examination on ExamCompass Africa.${context ? ` ${context}.` : ""}${durationMinutes ? ` Duration: ${durationMinutes} minutes.` : ""} Open the link to practise.`;
-        imageUrl = makePreviewImage({ title: examName, course, duration: durationMinutes, type });
+        // Keep one consistent, professional brand image across all exam previews.
       }
     }
 
