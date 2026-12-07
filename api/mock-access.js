@@ -3,19 +3,11 @@ const BACKEND_URL = (
   "https://examguide.onrender.com"
 ).replace(/\/+$/, "");
 
-// Correct public image path
-const PREVIEW_IMAGE_PATH = "/assets/examcompass-social-preview.png";
+const CLOUDINARY_BASE = "https://res.cloudinary.com/da7o22rnq/image/upload";
+const CLOUDINARY_SOURCE =
+  "v1766033098/editor-uploads/hqkaws7fzstlyyuamlxf.png";
 
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function clean(value, max = 90) {
+function clean(value, max = 100) {
   return String(value ?? "")
     .replace(/[<>\r\n]+/g, " ")
     .replace(/\s+/g, " ")
@@ -23,10 +15,76 @@ function clean(value, max = 90) {
     .slice(0, max);
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function setTag(html, regex, replacement) {
-  return regex.test(html)
-    ? html.replace(regex, replacement)
-    : html.replace(/<\/head>/i, `${replacement}\n</head>`);
+  if (regex.test(html)) return html.replace(regex, replacement);
+  return html.replace(/<\/head>/i, `${replacement}\n</head>`);
+}
+
+function cloudinaryText(value, max = 42) {
+  return encodeURIComponent(
+    clean(value, max).replace(/[\/,:%]/g, " ")
+  );
+}
+
+function buildPreviewImage(course, examType, durationText) {
+  const courseText = cloudinaryText(course || "EXAM PRACTICE", 38);
+  const typeText = cloudinaryText(examType || "MOCK EXAM", 24);
+  const duration = cloudinaryText(durationText || "PRACTICE WITH CONFIDENCE", 32);
+
+  // Text overlays are rendered by Cloudinary on the existing ExamCompass
+  // branded image, producing a crawler-readable 1200x630 social card.
+  const transformations = [
+    "c_fill,w_1200,h_630",
+    `l_text:Arial_78_bold:${courseText},c_fit,w_1020,h_180,co_rgb:ffffff,g_north,y_105`,
+    `l_text:Arial_38_bold:${typeText},c_fit,w_1000,h_90,co_rgb:62e6a4,g_center,y_15`,
+    `l_text:Arial_30:${duration},c_fit,w_1000,h_80,co_rgb:ffffff,g_south,y_105`
+  ].join("/");
+
+  return `${CLOUDINARY_BASE}/${transformations}/${CLOUDINARY_SOURCE}`;
+}
+
+function unwrapExam(payload) {
+  if (!payload || typeof payload !== "object") return {};
+  return payload.exam ||
+    payload.examSet ||
+    payload.data?.exam ||
+    payload.data?.examSet ||
+    payload.data ||
+    payload;
+}
+
+async function fetchExamMetadata(accessCode) {
+  const endpoint =
+    `${BACKEND_URL}/api/public/exam-preview?accessCode=${encodeURIComponent(accessCode)}`;
+
+  const response = await fetch(endpoint, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(8000)
+  });
+
+  if (!response.ok) {
+    console.warn(
+      `Exam preview metadata endpoint returned HTTP ${response.status}`
+    );
+    return {};
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    console.warn("Exam preview metadata endpoint did not return JSON.");
+    return {};
+  }
+
+  return unwrapExam(await response.json());
 }
 
 export default async function handler(req, res) {
@@ -40,288 +98,221 @@ export default async function handler(req, res) {
     `https://${req.headers.host || "www.examguard.com.ng"}`
   );
 
-  const accessCode = clean(
-    requestUrl.searchParams.get("accessCode"),
-    100
-  );
-
+  const accessCode = clean(requestUrl.searchParams.get("accessCode"), 100);
   const requestedCourse = clean(
-    requestUrl.searchParams.get("courseCode"),
-    40
+    requestUrl.searchParams.get("courseCode") ||
+    requestUrl.searchParams.get("examCode") ||
+    requestUrl.searchParams.get("subject"),
+    50
   );
-
   const requestedType = clean(
-    requestUrl.searchParams.get("type"),
+    requestUrl.searchParams.get("type") ||
+    requestUrl.searchParams.get("examType") ||
+    "cbt",
     20
   ).toLowerCase();
 
-  const origin = `${requestUrl.protocol}//${requestUrl.host}`;
-  const canonicalUrl = `${origin}/mock-access`;
+  const origin = requestUrl.origin;
+  const typeLabels = {
+    cbt: "CBT MOCK EXAM",
+    theory: "THEORY MOCK EXAM",
+    hybrid: "HYBRID MOCK EXAM"
+  };
 
   try {
-    // Load the actual mock examination frontend from Vercel.
-    const pageResponse = await fetch(
-      `${origin}/tutor/mock.html`,
-      { redirect: "follow" }
-    );
+    // Vercel serves the actual exam access page; Render is used only for
+    // optional public exam metadata.
+    const pageResponse = await fetch(`${origin}/tutor/mock.html`, {
+      redirect: "follow",
+      headers: { Accept: "text/html" }
+    });
 
     if (!pageResponse.ok) {
-      throw new Error(
-        `Unable to load mock frontend (${pageResponse.status})`
-      );
+      throw new Error(`Unable to load /tutor/mock.html (HTTP ${pageResponse.status})`);
     }
 
     let html = await pageResponse.text();
+    let exam = {};
 
-    // Default social preview information.
-    let title =
-      "ExamCompass Africa | Online Mock Exams & Exam Practice";
-
-    let description =
-      "Access online mock exams and focused exam practice on ExamCompass Africa.";
-
-    // Generate an absolute image URL for WhatsApp and social crawlers.
-    const configuredPreviewImage =
-      process.env.EXAMCOMPASS_SOCIAL_PREVIEW_IMAGE;
-
-    let imageUrl = configuredPreviewImage
-      ? new URL(configuredPreviewImage.trim()).toString()
-      : new URL(PREVIEW_IMAGE_PATH, origin).toString();
-
-    // Retrieve public examination metadata when an access code exists.
     if (accessCode) {
-      const metadataUrl =
-        `${BACKEND_URL}/api/public/exam-preview` +
-        `?accessCode=${encodeURIComponent(accessCode)}`;
-
-      const metadataResponse = await fetch(metadataUrl, {
-        headers: {
-          Accept: "application/json"
-        },
-        signal: AbortSignal.timeout(10000)
-      });
-
-      if (metadataResponse.ok) {
-        const exam = await metadataResponse.json();
-
-        const subject = clean(
-          exam.subject ||
-          requestedCourse ||
-          exam.title ||
-          "Mock Exam"
-        );
-
-        const examName = clean(
-          exam.title || subject || "Mock Examination"
-        );
-
-        const course = clean(
-          requestedCourse || exam.courseCode || ""
-        );
-
-        const durationSeconds = Number(exam.duration);
-
-        const durationMinutes =
-          Number.isFinite(durationSeconds) && durationSeconds > 0
-            ? Math.max(1, Math.round(durationSeconds / 60))
-            : null;
-
-        const rawType = clean(
-          exam.examType || requestedType || "cbt",
-          20
-        ).toLowerCase();
-
-        const typeLabels = {
-          cbt: "CBT",
-          theory: "THEORY",
-          hybrid: "HYBRID"
-        };
-
-        const type = typeLabels[rawType] || "MOCK EXAM";
-
-        const context = [
-          exam.examCategory,
-          exam.institutionName,
-          exam.academicLevel || exam.studyLevel
-        ]
-          .map(value => clean(value, 60))
-          .filter(Boolean)
-          .join(" · ");
-
-        title =
-          `${examName} Mock Exam | ExamCompass Africa`;
-
-        description =
-          `${subject}` +
-          `${course ? ` (${course})` : ""} ` +
-          `${type.toLowerCase()} mock examination on ExamCompass Africa.` +
-          `${context ? ` ${context}.` : ""}` +
-          `${durationMinutes ? ` Duration: ${durationMinutes} minutes.` : ""} ` +
-          `Open the link to practise.`;
+      try {
+        exam = await fetchExamMetadata(accessCode);
+      } catch (error) {
+        // Keep the preview useful even when Render is waking up or its
+        // optional metadata endpoint is unavailable.
+        console.warn("Could not retrieve public exam metadata:", error.message);
       }
     }
 
-    // Escape all dynamic content before inserting it into HTML.
+    const subject = clean(
+      exam.subject ||
+      exam.courseName ||
+      exam.name ||
+      requestedCourse ||
+      exam.title ||
+      "Mock Examination",
+      90
+    );
+
+    const course = clean(
+      requestedCourse ||
+      exam.courseCode ||
+      exam.course ||
+      subject,
+      50
+    ).toUpperCase();
+
+    const examName = clean(
+      exam.title ||
+      exam.examTitle ||
+      subject ||
+      `${course} Mock Examination`,
+      100
+    );
+
+    const rawType = clean(
+      exam.examType || exam.type || requestedType,
+      20
+    ).toLowerCase();
+
+    const typeLabel = typeLabels[rawType] || "MOCK EXAM";
+
+    const durationValue = Number(
+      exam.duration ??
+      exam.durationSeconds ??
+      exam.timeLimit ??
+      0
+    );
+
+    // The existing exam page stores duration in seconds.
+    const durationMinutes =
+      Number.isFinite(durationValue) && durationValue > 0
+        ? Math.max(1, Math.round(durationValue > 1000 ? durationValue / 60 : durationValue / 60))
+        : null;
+
+    const durationText = durationMinutes
+      ? `${durationMinutes} MINUTES`
+      : "ONLINE EXAM PRACTICE";
+
+    const title = `${examName} | ${typeLabel} | ExamCompass Africa`;
+    const description = [
+      `${subject}${course && course !== subject.toUpperCase() ? ` (${course})` : ""}`,
+      `${typeLabel.toLowerCase()} on ExamCompass Africa`,
+      durationMinutes ? `Duration: ${durationMinutes} minutes` : "",
+      "Open the link to access your examination."
+    ].filter(Boolean).join(". ");
+
+    const imageUrl = buildPreviewImage(course, typeLabel, durationText);
+
+    // Do not expose the access code in canonical or social metadata.
+    const canonical = new URL("/mock-access", origin);
+    if (course) canonical.searchParams.set("courseCode", course);
+    canonical.searchParams.set("type", rawType);
+
     const safeTitle = escapeHtml(title);
     const safeDescription = escapeHtml(description);
     const safeImage = escapeHtml(imageUrl);
-    const safeCanonical = escapeHtml(canonicalUrl);
-
-    // ==========================================
-    // STANDARD HTML METADATA
-    // ==========================================
+    const safeCanonical = escapeHtml(canonical.toString());
 
     html = setTag(
       html,
       /<title\b[^>]*>[\s\S]*?<\/title>/i,
       `<title>${safeTitle}</title>`
     );
-
     html = setTag(
       html,
       /<meta\s+name=["']description["'][^>]*>/i,
       `<meta name="description" content="${safeDescription}">`
     );
-
-    // ==========================================
-    // OPEN GRAPH METADATA FOR WHATSAPP
-    // ==========================================
-
     html = setTag(
       html,
       /<meta\s+property=["']og:site_name["'][^>]*>/i,
       `<meta property="og:site_name" content="ExamCompass Africa">`
     );
-
     html = setTag(
       html,
       /<meta\s+property=["']og:type["'][^>]*>/i,
       `<meta property="og:type" content="website">`
     );
-
     html = setTag(
       html,
       /<meta\s+property=["']og:title["'][^>]*>/i,
       `<meta property="og:title" content="${safeTitle}">`
     );
-
     html = setTag(
       html,
       /<meta\s+property=["']og:description["'][^>]*>/i,
       `<meta property="og:description" content="${safeDescription}">`
     );
-
     html = setTag(
       html,
       /<meta\s+property=["']og:image["'][^>]*>/i,
       `<meta property="og:image" content="${safeImage}">`
     );
-
-    // Explicit HTTPS image URL.
     html = setTag(
       html,
       /<meta\s+property=["']og:image:secure_url["'][^>]*>/i,
       `<meta property="og:image:secure_url" content="${safeImage}">`
     );
-
-    // Image format.
     html = setTag(
       html,
       /<meta\s+property=["']og:image:type["'][^>]*>/i,
       `<meta property="og:image:type" content="image/png">`
     );
-
-    // Image dimensions.
     html = setTag(
       html,
       /<meta\s+property=["']og:image:width["'][^>]*>/i,
       `<meta property="og:image:width" content="1200">`
     );
-
     html = setTag(
       html,
       /<meta\s+property=["']og:image:height["'][^>]*>/i,
       `<meta property="og:image:height" content="630">`
     );
-
-    // Image accessibility description.
     html = setTag(
       html,
       /<meta\s+property=["']og:image:alt["'][^>]*>/i,
-      `<meta property="og:image:alt" content="ExamCompass Africa Mock Examination">`
+      `<meta property="og:image:alt" content="${escapeHtml(`${course} ${typeLabel} preview - ExamCompass Africa`)}">`
     );
-
     html = setTag(
       html,
       /<meta\s+property=["']og:url["'][^>]*>/i,
       `<meta property="og:url" content="${safeCanonical}">`
     );
-
-    // ==========================================
-    // CANONICAL URL
-    // ==========================================
-
     html = setTag(
       html,
       /<link\s+rel=["']canonical["'][^>]*>/i,
       `<link rel="canonical" href="${safeCanonical}">`
     );
-
-    // ==========================================
-    // TWITTER / X SOCIAL PREVIEW
-    // ==========================================
-
     html = setTag(
       html,
       /<meta\s+name=["']twitter:card["'][^>]*>/i,
       `<meta name="twitter:card" content="summary_large_image">`
     );
-
     html = setTag(
       html,
       /<meta\s+name=["']twitter:title["'][^>]*>/i,
       `<meta name="twitter:title" content="${safeTitle}">`
     );
-
     html = setTag(
       html,
       /<meta\s+name=["']twitter:description["'][^>]*>/i,
       `<meta name="twitter:description" content="${safeDescription}">`
     );
-
     html = setTag(
       html,
       /<meta\s+name=["']twitter:image["'][^>]*>/i,
       `<meta name="twitter:image" content="${safeImage}">`
     );
 
-    // ==========================================
-    // RESPONSE HEADERS
-    // ==========================================
-
-    res.setHeader(
-      "Content-Type",
-      "text/html; charset=utf-8"
-    );
-
-    // Prevent stale HTML metadata from being cached.
-    res.setHeader(
-      "Cache-Control",
-      "no-store, max-age=0"
-    );
-
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store, max-age=0, must-revalidate");
+    res.setHeader("X-Robots-Tag", "noindex, follow");
     return res.status(200).send(html);
-
   } catch (error) {
-    console.error(
-      "Mock-access social preview error:",
-      error
+    console.error("Mock-access social preview error:", error);
+    return res.status(502).send(
+      "Unable to load the mock examination page. Please try again."
     );
-
-    return res
-      .status(502)
-      .send(
-        "Unable to load the mock exam page. Please try again."
-      );
   }
 }
