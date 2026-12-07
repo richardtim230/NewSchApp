@@ -5,8 +5,8 @@ export const config = { runtime: "edge" };
 
 function safeText(value, fallback, maxLength) {
   const cleaned = String(value || "")
-    .replace(/[<>]/g, "")
-    .replace(/\s+/g, " ")
+    .replace(/[<>\\r\\n]+/g, " ")
+    .replace(/\\s+/g, " ")
     .trim()
     .slice(0, maxLength);
   return cleaned || fallback;
@@ -16,14 +16,12 @@ export default async function handler(req) {
   const url = new URL(req.url);
   const title = safeText(url.searchParams.get("title"), "Online Mock Exams", 90);
   const code = safeText(url.searchParams.get("code"), "EXAM PRACTICE", 45);
-
-  // The image is a normal static asset served by Vercel, not bundled into
-  // this Edge Function. This keeps the function comfortably below 1 MB.
   const backgroundImage = new URL(
     "/assets/examcompass-social-preview.jpg",
     url.origin
   ).toString();
 
+  const longTitle = title.length > 52;
   const element = React.createElement(
     "div",
     {
@@ -61,9 +59,9 @@ export default async function handler(req) {
           display: "flex",
           flexDirection: "column",
           justifyContent: "center",
-          padding: "18px 66px 20px",
+          padding: "16px 66px 18px",
           boxSizing: "border-box",
-          background: "linear-gradient(90deg, rgba(3,13,34,0.97), rgba(5,25,58,0.94))",
+          background: "linear-gradient(100deg, rgba(3,12,31,0.98), rgba(7,27,59,0.96))",
           borderTop: "4px solid #e9b83e"
         }
       },
@@ -74,10 +72,11 @@ export default async function handler(req) {
             color: "#f2c85c",
             fontSize: "20px",
             fontWeight: 700,
-            letterSpacing: "4px",
+            letterSpacing: "3px",
             textTransform: "uppercase",
-            marginBottom: "8px",
-            display: "flex"
+            marginBottom: "9px",
+            display: "flex",
+            lineHeight: 1.1
           }
         },
         code
@@ -87,7 +86,7 @@ export default async function handler(req) {
         {
           style: {
             color: "#ffffff",
-            fontSize: title.length > 52 ? "34px" : "42px",
+            fontSize: longTitle ? "32px" : "40px",
             fontWeight: 700,
             lineHeight: 1.12,
             display: "flex",

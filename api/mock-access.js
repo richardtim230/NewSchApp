@@ -3,7 +3,7 @@ const BACKEND_URL = (
   "https://examguide.onrender.com"
 ).replace(/\/+$/, "");
 
-// Dynamic image endpoint adds the exam title and course code to the selected branded thumbnail.
+// Dynamic PNG endpoint adds the exam title and course code to the selected premium thumbnail.
 const PREVIEW_IMAGE_PATH = "/api/mock-access-image";
 
 function escapeHtml(value) {
@@ -79,14 +79,11 @@ export default async function handler(req, res) {
 
     let description =
       "Access online mock exams and focused exam practice on ExamCompass Africa.";
+
+    // Generate an absolute image URL for WhatsApp and social crawlers.
     let previewExamTitle = "Online Mock Exams";
     let previewCourseCode = requestedCourse || "EXAM PRACTICE";
-
-    // The final image URL is assembled after exam title and course code are known.
     let imageUrl = new URL(PREVIEW_IMAGE_PATH, origin).toString();
-
-    // Use URL course code as a fallback even if Render metadata is unavailable.
-    if (requestedCourse) previewCourseCode = requestedCourse;
 
     // Retrieve public examination metadata when an access code exists.
     if (accessCode) {
@@ -115,9 +112,12 @@ export default async function handler(req, res) {
           exam.title || subject || "Mock Examination"
         );
 
+        previewExamTitle = examName;
+
         const course = clean(
           requestedCourse || exam.courseCode || ""
         );
+        previewCourseCode = course || requestedCourse || "EXAM PRACTICE";
 
         const durationSeconds = Number(exam.duration);
 
@@ -150,8 +150,6 @@ export default async function handler(req, res) {
 
         title =
           `${examName} Mock Exam | ExamCompass Africa`;
-        previewExamTitle = examName;
-        previewCourseCode = course || requestedCourse || "EXAM PRACTICE";
 
         description =
           `${subject}` +
@@ -163,7 +161,8 @@ export default async function handler(req, res) {
       }
     }
 
-    // Build a dedicated PNG preview with a clean title/code underlay.
+    // Build a dedicated social image with the exam title and course code on a neat base underlay.
+    // The private access code is deliberately not included in this image URL.
     const imageEndpoint = new URL(PREVIEW_IMAGE_PATH, origin);
     imageEndpoint.searchParams.set("title", previewExamTitle);
     imageEndpoint.searchParams.set("code", previewCourseCode);
