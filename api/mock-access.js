@@ -5,7 +5,7 @@ const BACKEND_URL = (
 
 const CLOUDINARY_BASE = "https://res.cloudinary.com/da7o22rnq/image/upload";
 const CLOUDINARY_SOURCE =
-  "v1766033098/editor-uploads/hqkaws7fzstlyyuamlxf.png";
+  "v1796678551/editor-uploads/ve9gryeq9qbuerxvfmlj.png";
 
 function clean(value, max = 100) {
   return String(value ?? "")
