@@ -1,6 +1,5 @@
 import React from "react";
 import { ImageResponse } from "@vercel/og";
-import { PREVIEW_IMAGE_DATA } from "./preview-image-data.js";
 
 export const config = { runtime: "edge" };
 
@@ -18,6 +17,13 @@ export default async function handler(req) {
   const title = safeText(url.searchParams.get("title"), "Online Mock Exams", 90);
   const code = safeText(url.searchParams.get("code"), "EXAM PRACTICE", 45);
 
+  // The image is a normal static asset served by Vercel, not bundled into
+  // this Edge Function. This keeps the function comfortably below 1 MB.
+  const backgroundImage = new URL(
+    "/assets/examcompass-social-preview.jpg",
+    url.origin
+  ).toString();
+
   const element = React.createElement(
     "div",
     {
@@ -32,7 +38,7 @@ export default async function handler(req) {
       }
     },
     React.createElement("img", {
-      src: PREVIEW_IMAGE_DATA,
+      src: backgroundImage,
       width: 1200,
       height: 630,
       style: {
