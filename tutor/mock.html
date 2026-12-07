@@ -881,120 +881,226 @@ function showAppInstallModal(onProceedToExam) {
 // ============ GENERIC MODAL ============
 function showModal(options) {
     const root = document.getElementById("modal-root");
-    
-    let studentName = currentUser?.fullName || currentUser?.fullname || currentUser?.name || currentUser?.username || currentUser?.email || "Student";
-    let studentEmail = currentUser?.email || currentUser?.matricNo || currentUser?.studentId || currentUser?.matricNumber || "";
-    let studentMsg = "";
+    const isCredit = options.type === "credit";
+    const walletUrl = "/personal-wallet.html";
+    const currentCredits = Number(currentUser?.creditPoints ?? currentUser?.credits ?? 0) || 0;
 
-    if (options.type === "credit") {
-        let details = `Hello, I want to purchase ExamCompass Africa credits.\n\nName: ${studentName}\nEmail/Matric: ${studentEmail}`;
-        studentMsg = encodeURIComponent(details);
+    if (isCredit) {
+        root.innerHTML = `
+          <div class="modal-bg" id="modal-overlay">
+            <div class="modal-panel !text-left max-w-md mx-4">
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <div class="w-11 h-11 rounded-2xl bg-amber-100 text-amber-600 grid place-items-center shrink-0"><i class="fas fa-coins text-xl"></i></div>
+                  <div><h2 class="text-lg font-extrabold text-blue-900">Insufficient credit points</h2><p class="text-xs text-gray-500 mt-1">Get the points you need to continue your mock exam.</p></div>
+                </div>
+                <button type="button" id="close-modal-btn" class="w-8 h-8 rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200" aria-label="Close"><i class="fas fa-times"></i></button>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3 mt-5">
+                <div class="rounded-xl bg-red-50 border border-red-100 p-3"><div class="text-[10px] font-bold uppercase tracking-wide text-red-600">Your points</div><div class="text-2xl font-extrabold text-red-700 mt-1">${currentCredits.toLocaleString()}</div></div>
+                <div class="rounded-xl bg-blue-50 border border-blue-100 p-3"><div class="text-[10px] font-bold uppercase tracking-wide text-blue-600">Required</div><div class="text-2xl font-extrabold text-blue-800 mt-1">${CREDIT_COST_PER_EXAM}</div></div>
+              </div>
+              <div class="mt-4 rounded-xl border border-gray-200 p-4">
+                <div class="flex items-center justify-between gap-2"><div><h3 class="font-extrabold text-sm text-gray-800">Buy credit points</h3><p class="text-[11px] text-gray-500 mt-1">Pay from your personal wallet balance.</p></div><span class="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded-full">INSTANT</span></div>
+                <label for="mock-points-amount" class="block text-xs font-bold text-gray-700 mt-4 mb-2">Amount to spend (₦)</label>
+                <input id="mock-points-amount" type="number" min="1" step="1" placeholder="Enter amount" class="w-full rounded-xl border border-gray-300 px-4 py-3 text-base font-bold focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-500">
+                <div class="rounded-xl bg-gray-50 border border-gray-100 p-3 mt-3 space-y-2 text-xs">
+                  <div class="flex justify-between gap-3"><span class="text-gray-500">Personal wallet balance</span><b id="mock-wallet-balance">Checking…</b></div>
+                  <div class="flex justify-between gap-3"><span class="text-gray-500">Estimated points</span><b id="mock-points-quote">—</b></div>
+                  <div class="flex justify-between gap-3 border-t border-gray-200 pt-2"><span class="font-bold text-gray-700">Balance after purchase</span><b id="mock-wallet-after" class="text-blue-700">—</b></div>
+                </div>
+                <div id="mock-wallet-status" class="hidden mt-3 rounded-lg p-3 text-[11px] leading-relaxed"></div>
+                <button id="mock-buy-points-btn" type="button" class="w-full mt-4 py-3 px-4 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed">Buy points</button>
+                <button id="mock-fund-wallet-btn" type="button" class="hidden w-full mt-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold disabled:opacity-50">Add funds with secure payment</button>
+              </div>
+
+              <div class="rounded-xl bg-amber-50 border border-amber-100 p-3 mt-3 text-[11px] text-amber-900 leading-relaxed">
+                <b>Wallet points are for platform use.</b> Purchased points cannot be withdrawn or converted to cash. Payment is securely initialized by ExamCompass through its payment provider.
+              </div>
+              <div class="flex items-center gap-2 mt-4">
+                <a href="${walletUrl}" class="flex-1 text-center py-3 px-3 rounded-xl border border-blue-200 text-blue-800 hover:bg-blue-50 text-xs font-bold"><i class="fas fa-wallet mr-1"></i>Open personal wallet</a>
+                <a href="/NextWeb/tasks-center" class="flex-1 text-center py-3 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold"><i class="fas fa-gift mr-1"></i>Earn free points</a>
+              </div>
+              <p class="text-[10px] text-gray-400 text-center mt-3">After topping up, return here and refresh your account to continue the exam.</p>
+            </div>
+          </div>`;
+
+        const close = () => { root.innerHTML = ""; };
+        document.getElementById("close-modal-btn").onclick = close;
+        document.getElementById("modal-overlay")?.addEventListener("click", e => { if (e.target.id === "modal-overlay") close(); });
+        initializeMockWalletPurchase();
+        return;
     }
 
     root.innerHTML = `
-        <div class="modal-bg" id="modal-overlay">
-            <div class="modal-panel max-w-sm mx-4">
-                <div class="flex flex-col items-center space-y-3">
-                    <div class="flex justify-center mb-1">
-                        <i class="fa fa-info-circle text-yellow-500 text-5xl animate-bounce"></i>
-                    </div>
-                    <div class="text-xl font-extrabold text-blue-800">${options.title || "Notice"}</div>
-                    <p class="text-base text-gray-700 leading-relaxed">${options.message}</p>
-                    
-                    ${
-                        options.type === "credit"
-                        ? `
-                        <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 w-full text-left my-2">
-                            <div class="flex items-center gap-2 font-bold text-amber-900 text-sm mb-1">
-                                <i class="fas fa-gift text-amber-600 text-base"></i> Earn Free Credits!
-                            </div>
-                            <p class="text-xs text-amber-800 mb-2.5 leading-snug">
-                                Don't want to buy credits? Perform quick tasks in our Tasks Center to earn free credits instantly!
-                            </p>
-                            <a 
-                                href="./NextWeb/tasks-center" 
-                                class="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-amber-500 hover:bg-amber-600 active:scale-95 text-white font-bold text-xs rounded-lg shadow transition"
-                                style="text-decoration:none">
-                                <i class="fas fa-tasks"></i>
-                                <span>Go to Tasks Center</span>
-                            </a>
-                        </div>
-
-                        <div class="relative w-full my-1 flex items-center justify-center">
-                            <div class="border-t border-gray-200 w-full"></div>
-                            <span class="bg-white px-3 text-[11px] text-gray-400 font-bold uppercase absolute">OR RECHARGE</span>
-                        </div>
-
-                        <div class="credit-pricing-box w-full">
-                            <div class="pricing-header">💳 Our Credit Pricing</div>
-                            <div class="price-item">
-                                <span class="price-label">400 Credits</span>
-                                <span class="price-value">₦500</span>
-                            </div>
-                            <div class="price-item">
-                                <span class="price-label">1000 Credits</span>
-                                <span class="price-value">₦1000</span>
-                            </div>
-                        </div>
-                        
-                        <div class="pay-details w-full">
-                            <div>
-                                <strong>Bank Name:</strong> Opay Microfinance Bank
-                            </div>
-                            <div>
-                                <strong>Account Name:</strong> Ochuko Timothy Richard
-                            </div>
-                            <div>
-                                <strong>Account Number:</strong>
-                                <div class="pay-account mt-1">9070962822</div>
-                            </div>
-                        </div>
-                        <p class="text-xs text-gray-600 mt-2">
-                            After payment, send your receipt to admin via WhatsApp below for instant credit activation.
-                        </p>
-                        `
-                        : ""
-                    }
-
-                    <div class="flex flex-col gap-2 w-full mt-3">
-                        ${
-                            options.cta
-                            ? `
-                            <a 
-                                href="${options.type === "credit" ? ("https://wa.me/" + WHATSAPP_ADMIN + "?text=" + studentMsg) : (options.ctaHref || "#")}"
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                class="w-full flex items-center justify-center gap-2 py-3 px-5 rounded-xl font-bold text-white bg-green-600 hover:bg-green-700 shadow transition hover:scale-105"
-                                style="text-decoration:none">
-                                <i class="fab fa-whatsapp text-xl"></i>
-                                ${options.cta}
-                            </a>
-                            `
-                            : ""
-                        }
-
-                        <button 
-                            id="close-modal-btn"
-                            class="py-3 px-5 bg-blue-800 text-white font-semibold rounded-xl hover:bg-blue-900 shadow transition">
-                            Close
-                        </button>
-                    </div>
-                </div>
+      <div class="modal-bg" id="modal-overlay">
+        <div class="modal-panel max-w-sm mx-4">
+          <div class="flex flex-col items-center space-y-3">
+            <div class="flex justify-center mb-1"><i class="fa fa-info-circle text-yellow-500 text-5xl"></i></div>
+            <div class="text-xl font-extrabold text-blue-800">${options.title || "Notice"}</div>
+            <p class="text-base text-gray-700 leading-relaxed">${options.message || ""}</p>
+            <div class="flex flex-col gap-2 w-full mt-3">
+              ${options.cta ? `<a href="${options.ctaHref || "#"}" target="_blank" rel="noopener noreferrer" class="w-full text-center py-3 px-5 rounded-xl font-bold text-white bg-green-600 hover:bg-green-700">${options.cta}</a>` : ""}
+              <button id="close-modal-btn" class="py-3 px-5 bg-blue-800 text-white font-semibold rounded-xl hover:bg-blue-900">Close</button>
             </div>
+          </div>
         </div>
-    `;
+      </div>`;
+    document.getElementById("close-modal-btn").onclick = () => { root.innerHTML = ""; };
+    document.getElementById("modal-overlay")?.addEventListener("click", e => { if (e.target.id === "modal-overlay") root.innerHTML = ""; });
+}
 
-    document.getElementById("close-modal-btn").onclick = () => {
-        root.innerHTML = "";
-    };
+// Wallet purchase integration mirrors personal-wallet.html API routes.
+const MOCK_WALLET_API = "https://examguide.onrender.com/api";
+let mockWalletBalance = 0;
+let mockWalletRate = 1;
+let mockWalletReady = false;
 
-    document.getElementById("modal-overlay")?.addEventListener('click', (e) => {
-        if (e.target.id === 'modal-overlay') {
+function mockWalletToken() {
+    return getToken() || localStorage.getItem("token") || localStorage.getItem("student_jwt_token") ||
+        localStorage.getItem("authToken") || localStorage.getItem("accessToken");
+}
+function mockMoney(value) {
+    return "₦" + Number(value || 0).toLocaleString("en-NG", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+function mockWalletStatus(message, type = "info") {
+    const el = document.getElementById("mock-wallet-status");
+    if (!el) return;
+    el.textContent = message;
+    el.className = "mt-3 rounded-lg p-3 text-[11px] leading-relaxed " +
+        (type === "error" ? "bg-red-50 text-red-700 border border-red-100" :
+         type === "success" ? "bg-emerald-50 text-emerald-700 border border-emerald-100" :
+         "bg-blue-50 text-blue-700 border border-blue-100");
+}
+function updateMockWalletQuote() {
+    const amount = Number(document.getElementById("mock-points-amount")?.value) || 0;
+    const quote = document.getElementById("mock-points-quote");
+    const after = document.getElementById("mock-wallet-after");
+    const buy = document.getElementById("mock-buy-points-btn");
+    const fund = document.getElementById("mock-fund-wallet-btn");
+    if (!quote || !after || !buy || !fund) return;
+    const points = amount > 0 ? Math.floor(amount / mockWalletRate) : 0;
+    quote.textContent = points > 0 ? points.toLocaleString("en-NG") + " points" : "—";
+    after.textContent = amount > 0 ? mockMoney(mockWalletBalance - amount) : "—";
+    const enough = amount > 0 && amount <= mockWalletBalance;
+    buy.disabled = !mockWalletReady || !enough;
+    fund.classList.toggle("hidden", amount <= 0 || enough);
+    if (amount > mockWalletBalance) {
+        mockWalletStatus(`Your wallet is short by ${mockMoney(amount - mockWalletBalance)}. Add funds securely, or use the personal wallet page.`, "info");
+    } else if (amount > 0 && enough) {
+        mockWalletStatus("Your wallet has enough funds. Confirm the purchase to add platform-use credit points.", "success");
+    }
+}
+async function initializeMockWalletPurchase() {
+    const token = mockWalletToken();
+    const balanceEl = document.getElementById("mock-wallet-balance");
+    const amountEl = document.getElementById("mock-points-amount");
+    const buyBtn = document.getElementById("mock-buy-points-btn");
+    const fundBtn = document.getElementById("mock-fund-wallet-btn");
+    if (!token) {
+        balanceEl.textContent = "Sign in required";
+        mockWalletStatus("Please sign in again to access your personal wallet.", "error");
+        buyBtn.disabled = true;
+        return;
+    }
+    buyBtn.disabled = true;
+    try {
+        const response = await fetch(`${MOCK_WALLET_API}/wallet`, {
+            headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+            credentials: "include"
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || data.error || `Wallet request failed (${response.status})`);
+        const wallet = data.data || data.wallet || data;
+        mockWalletBalance = Number(wallet.nonWithdrawableBalance ?? wallet.walletBalance ?? wallet.balance ?? 0) || 0;
+        mockWalletRate = Number(currentUser?.creditPointPrice ?? currentUser?.pointPrice ?? wallet.creditPointPrice ?? wallet.pointPrice ?? 1) || 1;
+        mockWalletReady = true;
+        balanceEl.textContent = mockMoney(mockWalletBalance);
+        amountEl.addEventListener("input", updateMockWalletQuote);
+        updateMockWalletQuote();
+    } catch (error) {
+        balanceEl.textContent = "Unavailable";
+        mockWalletStatus(error.message + " You can still continue in your personal wallet.", "error");
+        buyBtn.disabled = true;
+    }
+
+    buyBtn.addEventListener("click", async () => {
+        const amount = Number(amountEl.value);
+        if (!mockWalletReady || !Number.isFinite(amount) || amount <= 0) {
+            mockWalletStatus("Enter a valid amount to purchase points.", "error");
+            return;
+        }
+        if (amount > mockWalletBalance) {
+            updateMockWalletQuote();
+            return;
+        }
+        buyBtn.disabled = true;
+        buyBtn.textContent = "Processing purchase…";
+        try {
+            const response = await fetch(`${MOCK_WALLET_API}/wallet/points/purchase`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+                credentials: "include",
+                body: JSON.stringify({ amount })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result.message || result.error || `Purchase failed (${response.status})`);
+            mockWalletStatus(result.message || "Credit points purchased successfully. Refreshing your credit balance…", "success");
+            const refreshed = await fetchProfile(token);
+            if (refreshed) currentUser = refreshed.user || refreshed;
+            const refreshedCredits = currentUser?.creditPoints ?? currentUser?.credits;
+            const returnedCredits = result.creditPoints ?? result.points ?? result.data?.creditPoints ?? result.data?.points;
+            const credits = Number(refreshedCredits ?? returnedCredits);
+            if (Number.isFinite(credits)) {
+                if (currentUser) currentUser.creditPoints = credits;
+                if (studentCreditElem) studentCreditElem.textContent = credits.toLocaleString("en-NG");
+            }
+            const root = document.getElementById("modal-root");
             root.innerHTML = "";
+            showModal({
+                title: "Credit points purchased",
+                message: "Your wallet purchase was successful. Your credit balance has been refreshed. You can now try accessing the mock exam again."
+            });
+        } catch (error) {
+            mockWalletStatus(error.message || "Unable to complete the credit purchase.", "error");
+        } finally {
+            if (document.getElementById("mock-buy-points-btn")) {
+                buyBtn.disabled = false;
+                buyBtn.textContent = "Buy points";
+                updateMockWalletQuote();
+            }
+        }
+    });
+
+    fundBtn.addEventListener("click", async () => {
+        const amount = Number(amountEl.value);
+        if (!Number.isFinite(amount) || amount <= mockWalletBalance) return;
+        fundBtn.disabled = true;
+        fundBtn.textContent = "Preparing secure payment…";
+        try {
+            const response = await fetch(`${MOCK_WALLET_API}/wallet/fund/initialize`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+                credentials: "include",
+                body: JSON.stringify({
+                    amount: Math.max(100, Math.ceil(amount - mockWalletBalance)),
+                    callbackUrl: `${location.origin}/personal-wallet.html?walletPayment=return`
+                })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result.message || result.error || `Funding request failed (${response.status})`);
+            const payload = result.data || result;
+            const checkoutUrl = payload.authorization_url || payload.authorizationUrl || payload.checkoutUrl || payload.paymentUrl;
+            if (!checkoutUrl) throw new Error("The payment provider did not return a checkout link.");
+            location.href = checkoutUrl;
+        } catch (error) {
+            mockWalletStatus(error.message || "Unable to initialize wallet funding.", "error");
+            fundBtn.disabled = false;
+            fundBtn.textContent = "Add funds with secure payment";
         }
     });
 }
-
 // ============ DOM ELEMENTS ============
 const loginForm = document.getElementById('login-form');
 const accessForm = document.getElementById('access-form');
