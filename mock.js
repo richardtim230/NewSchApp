@@ -667,16 +667,62 @@ async function initializeGoogleSignIn() {
     }
 }
 
-// GIS is loaded asynchronously. Retry briefly until its global API is ready.
-(function waitForGoogleIdentityServices(attempt = 0) {
+// Load Google Identity Services explicitly. The previous short polling window
+// could expire before the Google script finished loading on slower mobile networks.
+let googleScriptLoading = false;
+let googleScriptAttempts = 0;
+
+function showGoogleLoadFallback() {
+    document.querySelectorAll('.google-signin-host').forEach(host => {
+        if (host.querySelector('iframe, button')) return;
+        host.innerHTML = '<button type="button" class="google-retry-btn" style="width:100%;padding:12px;border:1px solid #dadce0;border-radius:6px;background:#fff;color:#333;font-weight:600;cursor:pointer">Retry Google sign-in</button>';
+        host.querySelector('button').addEventListener('click', () => loadGoogleIdentityServices(true));
+    });
+}
+
+function loadGoogleIdentityServices(forceRetry = false) {
     if (window.google?.accounts?.id) {
         initializeGoogleSignIn();
-    } else if (attempt < 40) {
-        setTimeout(() => waitForGoogleIdentityServices(attempt + 1), 150);
-    } else {
-        console.warn('Google Identity Services did not load. Check network/ad-blocker settings.');
+        return;
     }
-})();
+    if (googleScriptLoading) return;
+    if (!forceRetry && googleScriptAttempts >= 5) {
+        showGoogleLoadFallback();
+        return;
+    }
+
+    googleScriptLoading = true;
+    googleScriptAttempts++;
+    const existing = document.getElementById('google-identity-services-script');
+    if (existing) existing.remove();
+
+    const script = document.createElement('script');
+    script.id = 'google-identity-services-script';
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+        googleScriptLoading = false;
+        if (window.google?.accounts?.id) initializeGoogleSignIn();
+        else showGoogleLoadFallback();
+    };
+    script.onerror = () => {
+        googleScriptLoading = false;
+        console.warn('Google Identity Services script could not be downloaded.');
+        showGoogleLoadFallback();
+        if (googleScriptAttempts < 5) {
+            setTimeout(() => loadGoogleIdentityServices(), 2500);
+        }
+    };
+    document.head.appendChild(script);
+}
+
+// Start after the page DOM is ready; this also supports slow mobile connections.
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => loadGoogleIdentityServices());
+} else {
+    loadGoogleIdentityServices();
+}
 
 // Facebook remains a separate integration and is not enabled by this change.
 document.querySelectorAll('.social-btn.facebook').forEach(btn => {
