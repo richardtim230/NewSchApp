@@ -2536,6 +2536,67 @@ async function submitAddUploader() {
   }
 }
 
+// Edit an existing uploader. Uses the same users/:id resource as the admin user APIs.
+async function editUploader(id) {
+  try {
+    const [userResp] = await Promise.all([
+      fetch(API_URL + "users/" + id, { headers: { Authorization: "Bearer " + token } }),
+      faculties.length ? Promise.resolve() : fetchFaculties(),
+      departments.length ? Promise.resolve() : fetchDepartments()
+    ]);
+    if (!userResp.ok) { alert("Could not load uploader details."); return; }
+    const uploader = await userResp.json();
+    const facultyId = uploader.faculty?._id || uploader.faculty || "";
+    const departmentId = uploader.department?._id || uploader.department || "";
+    const facultyOptions = faculties.map(f => `<option value="${f._id}" ${String(f._id) === String(facultyId) ? "selected" : ""}>${f.name}</option>`).join("");
+    const departmentOptions = departments.filter(d => !facultyId || String(d.faculty?._id || d.faculty) === String(facultyId)).map(d => `<option value="${d._id}" ${String(d._id) === String(departmentId) ? "selected" : ""}>${d.name}</option>`).join("");
+    document.getElementById("uploaderModalRoot").innerHTML = `
+      <div class="modal-backdrop" onclick="closeUploaderModal(event)">
+        <div class="modal" onclick="event.stopPropagation()">
+          <button class="close-modal" onclick="closeUploaderModal(event)">&times;</button>
+          <h2>Edit Question Uploader</h2>
+          <label>Full Name</label><input id="editUploaderFullName" value="${String(uploader.fullname || "").replace(/&/g,"&amp;").replace(/"/g,"&quot;")}" required>
+          <label>Username</label><input id="editUploaderUsername" value="${String(uploader.username || "").replace(/&/g,"&amp;").replace(/"/g,"&quot;")}" required>
+          <label>Email</label><input id="editUploaderEmail" type="email" value="${String(uploader.email || "").replace(/&/g,"&amp;").replace(/"/g,"&quot;")}" required>
+          <label>Faculty</label><select id="editUploaderFaculty" onchange="filterEditUploaderDepartments()">${facultyOptions}</select>
+          <label>Department</label><select id="editUploaderDepartment">${departmentOptions}</select>
+          <span id="editUploaderMsg"></span>
+          <button class="btn" onclick="submitEditUploader('${id}')">Save Changes</button>
+        </div>
+      </div>`;
+  } catch (error) { console.error("Could not open uploader editor:", error); alert("Could not load uploader details."); }
+}
+function filterEditUploaderDepartments() {
+  const facultyId = document.getElementById("editUploaderFaculty").value;
+  const select = document.getElementById("editUploaderDepartment");
+  select.innerHTML = departments.filter(d => String(d.faculty?._id || d.faculty) === String(facultyId)).map(d => `<option value="${d._id}">${d.name}</option>`).join("");
+}
+async function submitEditUploader(id) {
+  const fullname = document.getElementById("editUploaderFullName").value.trim();
+  const username = document.getElementById("editUploaderUsername").value.trim();
+  const email = document.getElementById("editUploaderEmail").value.trim();
+  const faculty = document.getElementById("editUploaderFaculty").value;
+  const department = document.getElementById("editUploaderDepartment").value;
+  const msg = document.getElementById("editUploaderMsg");
+  if (!fullname || !username || !email || !faculty || !department) { msg.textContent = "All fields are required."; return; }
+  try {
+    const resp = await fetch(API_URL + "users/" + id, { method: "PUT", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ fullname, username, email, faculty, department }) });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) { msg.textContent = data.message || "Failed to update uploader."; return; }
+    msg.textContent = "Uploader updated successfully.";
+    await fetchUploaders(); await fetchUploadersCount();
+    setTimeout(() => closeUploaderModal(), 700);
+  } catch (error) { console.error(error); msg.textContent = "Network error while updating uploader."; }
+}
+async function deleteUploader(id) {
+  if (!confirm("Delete this uploader?")) return;
+  try {
+    const resp = await fetch(API_URL + "users/" + id, { method: "DELETE", headers: { Authorization: "Bearer " + token } });
+    if (!resp.ok) { const data = await resp.json().catch(() => ({})); alert(data.message || "Failed to delete uploader."); return; }
+    await fetchUploaders(); await fetchUploadersCount();
+  } catch (error) { console.error(error); alert("Network error while deleting uploader."); }
+}
+
 // Add this to your admin JS bundle (after your section logic)
 let fbQuestions = [];
 let fbFormId = null;
@@ -2723,8 +2784,8 @@ async function viewFormResponses(formId) {
     }
     
   
-  const inlineNames = ['showSection', 'openManagementModal', 'closeManagementModal', 'logout', 'openBroadcastModal', 'openFormBuilderModal', 'closeFormBuilderModal', 'addFBQuestion', 'saveFBForm', 'showUploaderModalWithData', 'viewStudent', 'openSendMessageModal', 'viewFormResponses', 'fbUpdateQ', 'fbAddQOpt', 'fbDeleteQOpt', 'fbUpdateQOpt', 'fbDeleteQ', 'fbDuplicateQ', 'fbMoveQ'];
-  inlineNames.forEach(name => { window[name] = eval(name); });
+  const inlineNames = ["addFBQuestion", "closeFormBuilderModal", "closeManagementModal", "closeSidebar", "closeUploaderModal", "deleteBroadcast", "deleteDepartment", "deleteFaculty", "deleteNotif", "deleteQuestion", "deleteSchedule", "deleteSet", "deleteUploader", "editDepartment", "editFaculty", "editNotif", "editQuestion", "editSchedule", "editSet", "editUploader", "fbAddQOpt", "fbDeleteQ", "fbDeleteQOpt", "fbDuplicateQ", "fbMoveQ", "fbUpdateQ", "fbUpdateQOpt", "fetchAndRenderDashboardAnalytics", "fetchBroadcasts", "fetchDashboardCounts", "fetchDepartments", "fetchFaculties", "fetchForms", "fetchNotifications", "fetchQuestions", "fetchResults", "fetchSchedules", "fetchSets", "fetchStudents", "fetchUploaders", "fetchUploadersCount", "filterDepartmentsByFaculty", "filterEditUploaderDepartments", "getDepartmentName", "getDepartmentsNames", "getFacultyName", "goToResultsPage", "init", "logout", "openBroadcastModal", "openFormBuilderModal", "openManagementModal", "openSendMessageModal", "openSidebar", "openUploaderModal", "populateDepartmentsDropdownForSchedule", "populateEditDepartmentsDropdownForSchedule", "populateScheduleModalFields", "renderBarChart", "renderFBQuestions", "renderResultsPagination", "saveFBForm", "setSectionLoader", "showNotification", "showSection", "showUploaderModalWithData", "submitAddDepartment", "submitAddFaculty", "submitAddQuestion", "submitAddSchedule", "submitAddSet", "submitAddUploader", "submitBroadcast", "submitBulkUpload", "submitEditDepartment", "submitEditFaculty", "submitEditNotif", "submitEditSchedule", "submitEditSet", "submitEditUploader", "submitSendMessage", "submitSendNotif", "toggleSidebar", "viewFormResponses", "viewScheduleDetails", "viewStudent", "viewStudentSession"];
+  inlineNames.forEach(name => { try { window[name] = eval(name); } catch (error) { console.debug("Skipping non-exportable management helper:", name); } });
   let initialized = false;
   window.initializeManagement = async function(){
     if (initialized) return;
