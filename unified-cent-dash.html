@@ -771,6 +771,100 @@ async function fetchStudents() {
 </div>`;
       document.getElementById("modalRoot").innerHTML = html;
     }
+// Edit a student profile. The API follows the existing users/:id PUT pattern.
+async function editStudent(id) {
+  try {
+    // Load the record so the form starts with current server data.
+    const resp = await fetch(API_URL + "users/" + encodeURIComponent(id), {
+      headers: { Authorization: "Bearer " + token }
+    });
+    if (!resp.ok) throw new Error("Could not load student details.");
+    const student = await resp.json();
+    if (!student || !student._id) throw new Error("Student record was not found.");
+
+    const safe = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
+      "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+    }[ch]));
+    const html = `
+      <div class="modal-backdrop" onclick="closeManagementModal(event)">
+        <div class="modal" onclick="event.stopPropagation()" style="max-width:480px;">
+          <button class="close-modal" onclick="closeManagementModal(event)">&times;</button>
+          <h2>Edit Student</h2>
+          <label>Full name</label><input id="editStudentFullname" value="${safe(student.fullname)}">
+          <label>Username</label><input id="editStudentUsername" value="${safe(student.username)}">
+          <label>Email</label><input id="editStudentEmail" type="email" value="${safe(student.email)}">
+          <label>Faculty</label><input id="editStudentFaculty" value="${safe(student.faculty)}">
+          <label>Department</label><input id="editStudentDepartment" value="${safe(student.department)}">
+          <label>Phone</label><input id="editStudentPhone" value="${safe(student.phone)}">
+          <label>Bio</label><textarea id="editStudentBio" rows="3">${safe(student.bio)}</textarea>
+          <span id="editStudentMsg" role="status"></span>
+          <span class="spinner" id="editStudentSpinner" style="display:none"></span>
+          <button class="btn" onclick="submitEditStudent('${safe(student._id)}')">Save changes</button>
+        </div>
+      </div>`;
+    document.getElementById("modalRoot").innerHTML = html;
+  } catch (error) {
+    alert(error.message || "Unable to open student editor.");
+  }
+}
+
+async function submitEditStudent(id) {
+  const msg = document.getElementById("editStudentMsg");
+  const spinner = document.getElementById("editStudentSpinner");
+  const payload = {
+    fullname: document.getElementById("editStudentFullname").value.trim(),
+    username: document.getElementById("editStudentUsername").value.trim(),
+    email: document.getElementById("editStudentEmail").value.trim(),
+    faculty: document.getElementById("editStudentFaculty").value.trim(),
+    department: document.getElementById("editStudentDepartment").value.trim(),
+    phone: document.getElementById("editStudentPhone").value.trim(),
+    bio: document.getElementById("editStudentBio").value.trim()
+  };
+  if (!payload.fullname || !payload.username || !payload.email) {
+    msg.textContent = "Full name, username and email are required.";
+    msg.className = "error-msg";
+    return;
+  }
+  msg.textContent = "";
+  spinner.style.display = "inline-block";
+  try {
+    const resp = await fetch(API_URL + "users/" + encodeURIComponent(id), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify(payload)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.message || "Failed to update student.");
+    msg.textContent = "Student updated successfully.";
+    msg.className = "success-msg";
+    setTimeout(() => { closeManagementModal(); fetchStudents(); }, 700);
+  } catch (error) {
+    msg.textContent = error.message || "Failed to update student.";
+    msg.className = "error-msg";
+  } finally {
+    spinner.style.display = "none";
+  }
+}
+
+async function toggleStudentStatus(id, currentlyActive) {
+  const nextActive = !currentlyActive;
+  const action = nextActive ? "activate" : "deactivate";
+  if (!confirm(`Are you sure you want to ${action} this student?`)) return;
+  try {
+    const resp = await fetch(API_URL + "users/" + encodeURIComponent(id), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ active: nextActive })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.message || `Could not ${action} student.`);
+    alert(`Student ${nextActive ? "activated" : "deactivated"} successfully.`);
+    await fetchStudents();
+  } catch (error) {
+    alert(error.message || `Could not ${action} student.`);
+  }
+}
+
 // Opens the Send Message modal for a given user
 function openSendMessageModal(userId, userName) {
   let html = `
@@ -2787,7 +2881,7 @@ async function viewFormResponses(formId) {
     }
     
   
-  const inlineNames = ["addFBQuestion", "closeFormBuilderModal", "closeManagementModal", "closeSidebar", "closeUploaderModal", "deleteBroadcast", "deleteDepartment", "deleteFaculty", "deleteNotif", "deleteQuestion", "deleteSchedule", "deleteSet", "deleteUploader", "editDepartment", "editFaculty", "editNotif", "editQuestion", "editSchedule", "editSet", "editUploader", "fbAddQOpt", "fbDeleteQ", "fbDeleteQOpt", "fbDuplicateQ", "fbMoveQ", "fbUpdateQ", "fbUpdateQOpt", "fetchAndRenderDashboardAnalytics", "fetchBroadcasts", "fetchDashboardCounts", "fetchDepartments", "fetchFaculties", "fetchForms", "fetchNotifications", "fetchQuestions", "fetchResults", "fetchSchedules", "fetchSets", "fetchStudents", "fetchUploaders", "fetchUploadersCount", "filterDepartmentsByFaculty", "filterEditUploaderDepartments", "getDepartmentName", "getDepartmentsNames", "getFacultyName", "goToResultsPage", "init", "logout", "openBroadcastModal", "openFormBuilderModal", "openManagementModal", "openSendMessageModal", "openSidebar", "openUploaderModal", "populateDepartmentsDropdownForSchedule", "populateEditDepartmentsDropdownForSchedule", "populateScheduleModalFields", "renderBarChart", "renderFBQuestions", "renderResultsPagination", "saveFBForm", "setSectionLoader", "showNotification", "showSection", "showUploaderModalWithData", "submitAddDepartment", "submitAddFaculty", "submitAddQuestion", "submitAddSchedule", "submitAddSet", "submitAddUploader", "submitBroadcast", "submitBulkUpload", "submitEditDepartment", "submitEditFaculty", "submitEditNotif", "submitEditSchedule", "submitEditSet", "submitEditUploader", "submitSendMessage", "submitSendNotif", "toggleSidebar", "viewFormResponses", "viewScheduleDetails", "viewStudent", "viewStudentSession"];
+  const inlineNames = ["addFBQuestion", "closeFormBuilderModal", "closeManagementModal", "closeSidebar", "closeUploaderModal", "deleteBroadcast", "deleteDepartment", "deleteFaculty", "deleteNotif", "deleteQuestion", "deleteSchedule", "deleteSet", "deleteUploader", "editDepartment", "editStudent", "editFaculty", "editNotif", "editQuestion", "editSchedule", "editSet", "editUploader", "fbAddQOpt", "fbDeleteQ", "fbDeleteQOpt", "fbDuplicateQ", "fbMoveQ", "fbUpdateQ", "fbUpdateQOpt", "fetchAndRenderDashboardAnalytics", "fetchBroadcasts", "fetchDashboardCounts", "fetchDepartments", "fetchFaculties", "fetchForms", "fetchNotifications", "fetchQuestions", "fetchResults", "fetchSchedules", "fetchSets", "fetchStudents", "fetchUploaders", "fetchUploadersCount", "filterDepartmentsByFaculty", "filterEditUploaderDepartments", "getDepartmentName", "getDepartmentsNames", "getFacultyName", "goToResultsPage", "init", "logout", "openBroadcastModal", "openFormBuilderModal", "openManagementModal", "openSendMessageModal", "openSidebar", "openUploaderModal", "populateDepartmentsDropdownForSchedule", "populateEditDepartmentsDropdownForSchedule", "populateScheduleModalFields", "renderBarChart", "renderFBQuestions", "renderResultsPagination", "saveFBForm", "setSectionLoader", "showNotification", "showSection", "showUploaderModalWithData", "submitAddDepartment", "submitAddFaculty", "submitAddQuestion", "submitAddSchedule", "submitAddSet", "submitAddUploader", "submitBroadcast", "submitBulkUpload", "submitEditDepartment", "submitEditFaculty", "submitEditStudent", "submitEditNotif", "submitEditSchedule", "submitEditSet", "submitEditUploader", "submitSendMessage", "submitSendNotif", "toggleSidebar", "toggleStudentStatus", "viewFormResponses", "viewScheduleDetails", "viewStudent", "viewStudentSession"];
   inlineNames.forEach(name => { try { window[name] = eval(name); } catch (error) { console.debug("Skipping non-exportable management helper:", name); } });
   let initialized = false;
   window.initializeManagement = async function(){
