@@ -1,5 +1,5 @@
 
-const CACHE_NAME = 'oau-community-hub-v3';
+const CACHE_NAME = 'oau-community-hub-v4';
 const OFFLINE_CACHE = 'oau-offline-reader-v1';
 
 const urlsToCache = [
@@ -90,7 +90,8 @@ self.addEventListener('install', event => {
     ])
   );
 
-  self.skipWaiting();
+  // Keep the new worker in the waiting state until the user accepts the update.
+  // The updated pwa-register.js sends SKIP_WAITING when the user taps Update.
 });
 
 self.addEventListener('activate', event => {
@@ -98,9 +99,14 @@ self.addEventListener('activate', event => {
     (async () => {
       const cacheNames = await caches.keys();
 
+      // Remove only previous versions of this app's main cache.
+      // Do not delete unrelated caches belonging to other apps on the same origin.
       await Promise.all(
         cacheNames.map(cacheName => {
-          if (cacheName !== CACHE_NAME && cacheName !== OFFLINE_CACHE) {
+          if (
+            cacheName.startsWith('oau-community-hub-v') &&
+            cacheName !== CACHE_NAME
+          ) {
             return caches.delete(cacheName);
           }
         })
@@ -116,6 +122,10 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
 
   if (!url.origin.includes(self.location.origin)) {
+    return;
+  }
+
+  if (request.method !== 'GET') {
     return;
   }
 
@@ -138,11 +148,12 @@ self.addEventListener('fetch', event => {
 
 async function handleDocumentRequest(request) {
   try {
-    const networkResponse = await fetch(request);
+    // Bypass the browser HTTP cache for HTML so users receive the latest page.
+    const networkResponse = await fetch(request, { cache: 'no-store' });
 
     if (networkResponse && networkResponse.status === 200) {
       const cache = await caches.open(CACHE_NAME);
-      cache.put(request, networkResponse.clone());
+      await cache.put(request, networkResponse.clone());
       return networkResponse;
     }
 
