@@ -560,6 +560,7 @@ const GOOGLE_CLIENT_ID = document.querySelector('meta[name="google-client-id"]')
 const GOOGLE_AUTH_ENDPOINT = "https://examguide.onrender.com/api/auth/google";
 let googleSignInInitialized = false;
 let googleSignInBusy = false;
+let googleAuthIntent = "login";
 
 function loadGoogleIdentityServices() {
     return new Promise((resolve, reject) => {
@@ -592,7 +593,8 @@ function loadGoogleIdentityServices() {
 async function finishGoogleAuthentication(credential) {
     if (googleSignInBusy) return;
     googleSignInBusy = true;
-    showLoadingModal("Signing in with Google...", "Verifying your Google account securely.");
+    const requestedAction = googleAuthIntent === "register" ? "register" : "login";
+    showLoadingModal(requestedAction === "register" ? "Creating your account..." : "Signing in with Google...", "Verifying your Google account securely.");
 
     try {
         const referralCode =
@@ -603,7 +605,7 @@ async function finishGoogleAuthentication(credential) {
         const response = await fetch(GOOGLE_AUTH_ENDPOINT, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ credential, ref: referralCode })
+            body: JSON.stringify({ credential, ref: referralCode, intent: requestedAction })
         });
         const result = await response.json();
 
@@ -633,10 +635,15 @@ async function finishGoogleAuthentication(credential) {
         localStorage.setItem("studentData", JSON.stringify(user));
         const role = user.role || "student";
         const welcome = result.isNewUser
-            ? "Your ExamGuard account has been created successfully."
-            : "You have been signed in successfully.";
+            ? "Your ExamGuard account has been created successfully. You can now access your account."
+            : (requestedAction === "register"
+                ? "An account with this Google email already exists. You have been signed in instead of creating a duplicate account."
+                : "You have been signed in successfully.");
 
-        showStatusModal("success", result.isNewUser ? "Registration Successful" : "Login Successful", welcome, false);
+        const successTitle = result.isNewUser
+            ? "Registration Successful"
+            : (requestedAction === "register" ? "Account Already Exists" : "Login Successful");
+        showStatusModal("success", successTitle, welcome, false);
 
         setTimeout(() => {
             const defaultTarget = role === "superadmin" ? "supaadmin.html" : "s-dashboard";
@@ -692,7 +699,12 @@ async function initializeGoogleSignInButtons() {
                 text: "continue_with",
                 shape: "rectangular",
                 logo_alignment: "left",
-                width: Math.max(180, Math.min(availableWidth, 400))
+                width: Math.max(180, Math.min(availableWidth, 400)),
+                // GIS calls this for the individual rendered button, allowing
+                // Login and Register buttons to keep their intended action.
+                click_listener: () => {
+                    googleAuthIntent = container.dataset.googleAction === "register" ? "register" : "login";
+                }
             });
             container.dataset.googleRendered = "true";
         });
