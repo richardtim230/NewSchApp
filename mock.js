@@ -556,17 +556,20 @@ if (forms.register) {
 })();
 
 // ====== GOOGLE LOGIN & REGISTRATION ======
+// Keep Google's official Identity Services button (renderButton). Do not replace
+// it with a custom imitation button: Google renders and assigns the button UI.
 const GOOGLE_CLIENT_ID = document.querySelector('meta[name="google-client-id"]')?.content?.trim() || "";
 const GOOGLE_AUTH_ENDPOINT = "https://examguide.onrender.com/api/auth/google";
+const GOOGLE_API_BASE = "https://examguide.onrender.com/api";
 let googleSignInInitialized = false;
 let googleSignInBusy = false;
-// Updated on every click so the one-time Google callback never keeps a stale tab mode.
-let googleRequestedMode = 'login';
+let googleAuthIntent = "login";
+let googlePendingCredential = "";
 
 function loadGoogleIdentityServices() {
     return new Promise((resolve, reject) => {
         if (window.google?.accounts?.id) return resolve();
-        const existingScript = document.querySelector('script[data-google-identity="true"]');
+        const existingScript = document.querySelector('script[data-google-identity="true"], script[src*="accounts.google.com/gsi/client"]');
         if (!existingScript) {
             const script = document.createElement("script");
             script.src = "https://accounts.google.com/gsi/client";
@@ -589,220 +592,326 @@ function loadGoogleIdentityServices() {
     });
 }
 
-// Decode only for pre-filling the modal. The backend still verifies the ID token.
-function getGoogleProfileFromCredential(credential) {
-    try {
-        const payload = credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-        return JSON.parse(decodeURIComponent(Array.from(atob(payload), c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')).join('')));
-    } catch (e) {
-        return {};
-    }
+function googleEscape(value) {
+    return String(value ?? "").replace(/[&<>"']/g, ch => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[ch]));
 }
 
-function buildGoogleRegistrationModal(profile, credential, referralCode) {
-    const fullName = String(profile.name || '').replace(/[<>"']/g, '');
-    const email = String(profile.email || '').replace(/[<>"']/g, '');
-    const facultyOptions = facultySelect ? facultySelect.innerHTML : '<option value="">Select Faculty</option>';
-    const levelOptions = document.getElementById('reg-level')?.innerHTML || '<option value="">Select Level</option>';
-    const userTypeOptions = document.getElementById('reg-user-type')?.innerHTML || '<option value="student">Student</option>';
+async function googleRequestRegistrationProfile(credential) {
+    const payload = {
+        credential,
+        mode: "register",
+        intent: "register",
+        ref: getQueryParam("ref") || localStorage.getItem("pendingReferral") || ""
+    };
+    const response = await fetch(GOOGLE_AUTH_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (response.ok && result.token) return completeGoogleSignIn(result, "register");
+    if (result.code !== "GOOGLE_PROFILE_REQUIRED") {
+        throw new Error(result.message || "Google registration could not be started.");
+    }
+    googlePendingCredential = credential;
+    await showGoogleRegistrationModal(result.email || result.googleUser?.email || "");
+}
+
+async function showGoogleRegistrationModal(googleEmail = "") {
+    // Reuse the same school/faculty data sources as the normal registration form.
+    let faculties = [];
+    try {
+        const res = await fetch(`${GOOGLE_API_BASE}/faculties`);
+        if (!res.ok) throw new Error("Could not load faculties.");
+        faculties = await res.json();
+        if (!Array.isArray(faculties)) faculties = [];
+    } catch (e) {
+        throw new Error("Could not load the faculty list. Please refresh and try again.");
+    }
+
+    const facultyOptions = faculties.map(f =>
+        `<option value="${googleEscape(f._id)}">${googleEscape(f.name)}</option>`
+    ).join("");
 
     openModal(`
-        <div class="modal-title">Complete Your Registration</div>
-        <div class="modal-message" style="margin-bottom:16px">Your Google email is not linked to an ExamGuard account yet. Complete these details and we'll create your account automatically.</div>
-        <form id="googleRegistrationForm" style="text-align:left;max-height:62vh;overflow-y:auto;padding:2px 4px">
-            <div class="form-group"><label>Full Name</label><input id="googleRegFullname" type="text" value="${fullName}" required autocomplete="name" style="width:100%"></div>
-            <div class="form-group"><label>Google Email</label><input type="email" value="${email}" readonly style="width:100%;background:#f4f6f8"></div>
-            <div class="form-group"><label>Faculty</label><select id="googleRegFaculty" required style="width:100%">${facultyOptions}</select></div>
-            <div class="form-group"><label>Department</label><select id="googleRegDepartment" required disabled style="width:100%"><option value="">Select Faculty First</option></select></div>
-            <div class="form-group"><label>Account Type</label><select id="googleRegUserType" required style="width:100%">${userTypeOptions}</select></div>
-            <div class="form-group"><label>Level</label><select id="googleRegLevel" required style="width:100%">${levelOptions}</select></div>
-            <div class="form-group"><label>Phone Number</label><input id="googleRegPhone" type="tel" inputmode="numeric" pattern="[0-9]{11,14}" required placeholder="e.g. 08012345678" style="width:100%"></div>
-            <div class="form-group"><label>Referral ID (Optional)</label><input id="googleRegReferral" type="text" value="${String(referralCode || '').replace(/[<>"']/g, '')}" style="width:100%"></div>
-            <div class="modal-actions" style="position:sticky;bottom:0;background:#fff;padding-top:12px">
+        <div class="modal-title" id="modalTitle">Complete Your ExamGuard Registration</div>
+        <div class="modal-message">Your Google email is verified. Complete the details below to create your account.</div>
+        <form id="googleRegistrationForm" style="text-align:left;max-height:65vh;overflow-y:auto;padding:0 .15rem;">
+            <div class="form-group">
+                <label for="googleRegFullname">Full Name</label>
+                <input id="googleRegFullname" name="fullname" type="text" required autocomplete="name" style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
+            </div>
+            <div class="form-group">
+                <label for="googleRegEmail">Google Email</label>
+                <input id="googleRegEmail" type="email" value="${googleEscape(googleEmail)}" readonly style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;background:#eef2f7;">
+            </div>
+            <input id="googleRegInstitution" type="hidden" value="OAU">
+            <div class="form-group">
+                <label for="googleRegFaculty">Faculty</label>
+                <select id="googleRegFaculty" required style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
+                    <option value="">Select Faculty</option>${facultyOptions}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="googleRegDepartment">Department</label>
+                <select id="googleRegDepartment" required disabled style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
+                    <option value="">Select Faculty First</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="googleRegUserType">Account Type</label>
+                <select id="googleRegUserType" required style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
+                    <option value="">Select Account Type</option>
+                    <option value="student">Student</option>
+                    <option value="post_utme">Post-UTME Applicant</option>
+                    <option value="alumni">Alumni</option>
+                    <option value="staff">Staff</option>
+                    <option value="guest">Guest</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="googleRegLevel">Level</label>
+                <select id="googleRegLevel" required style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
+                    <option value="">Select Level</option>
+                    <option value="Post UTME">POST UTME</option>
+                    <option value="100">100</option><option value="200">200</option>
+                    <option value="300">300</option><option value="400">400</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="googleRegPhone">Phone Number</label>
+                <input id="googleRegPhone" type="tel" required pattern="[0-9]{11,14}" maxlength="14" placeholder="08012345678" style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
+            </div>
+            <div class="form-group">
+                <label for="googleRegReferral">Referral ID (Optional)</label>
+                <input id="googleRegReferral" type="text" value="${googleEscape(getQueryParam("ref") || localStorage.getItem("pendingReferral") || "")}" style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
+            </div>
+            <div class="modal-actions">
                 <button type="button" class="modal-btn secondary" id="googleRegCancel">Cancel</button>
                 <button type="submit" class="modal-btn" id="googleRegSubmit">Create Account</button>
             </div>
         </form>
     `, true);
 
-    const modalFaculty = document.getElementById('googleRegFaculty');
-    const modalDepartment = document.getElementById('googleRegDepartment');
-    // If Google was clicked before the page's faculty request completed, load
-    // the options directly into this modal instead of showing an empty select.
-    if (modalFaculty && modalFaculty.options.length <= 1) {
-        modalFaculty.innerHTML = '<option value="">Loading faculties...</option>';
-        fetch('https://examguide.onrender.com/api/faculties')
-            .then(response => { if (!response.ok) throw new Error('Could not load faculties'); return response.json(); })
-            .then(faculties => {
-                modalFaculty.innerHTML = '<option value="">Select Faculty</option>';
-                faculties.forEach(fac => {
-                    const option = document.createElement('option');
-                    option.value = fac._id;
-                    option.textContent = fac.name;
-                    modalFaculty.appendChild(option);
-                });
-            })
-            .catch(() => { modalFaculty.innerHTML = '<option value="">Unable to load faculties</option>'; });
-    }
-    modalFaculty?.addEventListener('change', async () => {
-        modalDepartment.innerHTML = '<option value="">Loading departments...</option>';
-        modalDepartment.disabled = true;
+    const facultyEl = document.getElementById("googleRegFaculty");
+    const departmentEl = document.getElementById("googleRegDepartment");
+    facultyEl.addEventListener("change", async () => {
+        departmentEl.disabled = true;
+        departmentEl.innerHTML = '<option value="">Loading departments...</option>';
         try {
-            const response = await fetch(`https://examguide.onrender.com/api/departments?faculty=${encodeURIComponent(modalFaculty.value)}`);
-            if (!response.ok) throw new Error('Could not load departments');
-            const departments = await response.json();
-            modalDepartment.innerHTML = '<option value="">Select Department</option>';
-            departments.forEach(dept => {
-                const option = document.createElement('option');
+            const res = await fetch(`${GOOGLE_API_BASE}/departments?faculty=${encodeURIComponent(facultyEl.value)}`);
+            if (!res.ok) throw new Error("Department request failed");
+            const departments = await res.json();
+            departmentEl.innerHTML = '<option value="">Select Department</option>';
+            (Array.isArray(departments) ? departments : []).forEach(dept => {
+                const option = document.createElement("option");
                 option.value = dept._id;
                 option.textContent = dept.name;
-                modalDepartment.appendChild(option);
+                departmentEl.appendChild(option);
             });
-            modalDepartment.disabled = false;
-        } catch (error) {
-            modalDepartment.innerHTML = '<option value="">Unable to load departments - select faculty again</option>';
-            modalDepartment.disabled = true;
+            departmentEl.disabled = false;
+        } catch (e) {
+            departmentEl.innerHTML = '<option value="">Could not load departments</option>';
         }
     });
 
-    document.getElementById('googleRegCancel').onclick = () => closeModal();
-    document.getElementById('googleRegistrationForm').addEventListener('submit', async (event) => {
+    document.getElementById("googleRegCancel").addEventListener("click", () => {
+        googlePendingCredential = "";
+        closeModal();
+    });
+
+    document.getElementById("googleRegistrationForm").addEventListener("submit", async event => {
         event.preventDefault();
-        const submit = document.getElementById('googleRegSubmit');
+        const submit = document.getElementById("googleRegSubmit");
         const details = {
-            fullname: document.getElementById('googleRegFullname').value.trim(),
-            faculty: modalFaculty.value,
-            department: modalDepartment.value,
-            userType: document.getElementById('googleRegUserType').value || 'student',
-            level: document.getElementById('googleRegLevel').value,
-            phone: document.getElementById('googleRegPhone').value.trim(),
-            institution: document.getElementById('reg-institution')?.value || 'OAU',
-            ref: document.getElementById('googleRegReferral').value.trim() || referralCode || ''
+            fullname: document.getElementById("googleRegFullname").value.trim(),
+            faculty: facultyEl.value,
+            department: departmentEl.value,
+            institution: document.getElementById("googleRegInstitution").value,
+            userType: document.getElementById("googleRegUserType").value,
+            level: document.getElementById("googleRegLevel").value,
+            phone: document.getElementById("googleRegPhone").value.trim(),
+            ref: document.getElementById("googleRegReferral").value.trim()
         };
-        if (!details.fullname || !details.faculty || !details.department || !details.level || !details.phone) {
-            showStatusModal('error', 'Required Information', 'Please complete all required fields before continuing.');
+        if (!details.fullname || !details.faculty || !details.department ||
+            !details.userType || !details.level || !details.phone) {
+            showStatusModal("error", "Missing Information", "Please complete all required registration fields.", true);
             return;
         }
-        submit.disabled = true;
-        submit.textContent = 'Creating Account...';
-        try {
-            const response = await fetch(GOOGLE_AUTH_ENDPOINT, {
-                method: 'POST',
-                credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ credential, mode: 'register', ...details })
-            });
-            const result = await response.json();
-            if (!response.ok || !result.token) throw new Error(result.message || 'Google registration could not be completed.');
-            await completeGoogleSignIn(result);
-        } catch (error) {
-            submit.disabled = false;
-            submit.textContent = 'Create Account';
-            showStatusModal('error', 'Registration Failed', error.message || 'Please try again.');
-        }
+        const facultyName = facultyEl.options[facultyEl.selectedIndex]?.textContent || "";
+        const departmentName = departmentEl.options[departmentEl.selectedIndex]?.textContent || "";
+        showConfirmationModal({
+            "Full Name": details.fullname,
+            "Google Email": googleEmail,
+            "Faculty": facultyName,
+            "Department": departmentName,
+            "Account Type": details.userType,
+            "Level": details.level,
+            "Phone": details.phone,
+            ...(details.ref ? { "Referral ID": details.ref } : {})
+        }, async () => {
+            submit.disabled = true;
+            showLoadingModal("Creating your account...", "Submitting your verified Google registration.");
+            try {
+                const response = await fetch(GOOGLE_AUTH_ENDPOINT, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        credential: googlePendingCredential,
+                        mode: "register",
+                        intent: "register",
+                        ...details
+                    })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.token) {
+                    throw new Error(result.message || "Your account could not be created.");
+                }
+                googlePendingCredential = "";
+                localStorage.removeItem("pendingReferral");
+                await completeGoogleSignIn(result, "register");
+            } catch (error) {
+                console.error("Google registration submission error:", error);
+                showStatusModal("error", "Registration Failed", error.message || "Please try again.", true);
+                submit.disabled = false;
+            }
+        });
     });
 }
 
-async function completeGoogleSignIn(result) {
-    localStorage.setItem('student_jwt_token', result.token);
-    localStorage.setItem('token', result.token);
-    if (result.user) localStorage.setItem('studentData', JSON.stringify(result.user));
-    localStorage.removeItem('pendingReferral');
+async function completeGoogleSignIn(result, requestedAction) {
+    if (!result?.token) throw new Error("The server did not return a login token.");
+    localStorage.setItem("student_jwt_token", result.token);
+    localStorage.setItem("token", result.token);
+    localStorage.removeItem("pendingReferral");
 
     let user = result.user || {};
     try {
-        const profileResponse = await fetch('https://examguide.onrender.com/api/auth/me', {
-            credentials: 'include',
-            headers: { 'Authorization': 'Bearer ' + result.token }
+        const profileResponse = await fetch(`${GOOGLE_API_BASE}/auth/me`, {
+            headers: { "Authorization": "Bearer " + result.token }
         });
         const profileResult = await profileResponse.json();
         if (profileResponse.ok && profileResult.user) user = profileResult.user;
     } catch (profileError) {
-        console.warn('Could not refresh Google user profile:', profileError);
+        console.warn("Could not refresh Google user profile:", profileError);
     }
-    localStorage.setItem('studentData', JSON.stringify(user));
-    const role = user.role || 'student';
-    showStatusModal('success', result.isNewUser ? 'Registration Successful' : 'Login Successful', result.isNewUser ? 'Your ExamGuard account has been created successfully.' : 'You have been signed in successfully.', false);
+    localStorage.setItem("studentData", JSON.stringify(user));
+    const role = user.role || "student";
+    const isNew = !!result.isNewUser;
+    showStatusModal(
+        "success",
+        isNew ? "Registration Successful" : (requestedAction === "register" ? "Account Already Exists" : "Login Successful"),
+        isNew
+            ? "Your ExamGuard account has been created successfully."
+            : (requestedAction === "register"
+                ? "An account with this Google email already exists. You have been signed in."
+                : "You have been signed in successfully."),
+        false
+    );
     setTimeout(() => {
-        const defaultTarget = role === 'superadmin' ? 'supaadmin.html' : 's-dashboard';
-        handleAuthSuccess(defaultTarget);
+        handleAuthSuccess(role === "superadmin" ? "supaadmin.html" : "s-dashboard");
     }, 1300);
 }
 
-async function finishGoogleAuthentication(credential, requestedMode) {
+async function finishGoogleAuthentication(credential) {
     if (googleSignInBusy) return;
     googleSignInBusy = true;
-    showLoadingModal(requestedMode === 'register' ? 'Preparing your registration...' : 'Signing in with Google...', 'Verifying your Google account securely.');
+    const requestedAction = googleAuthIntent === "register" ? "register" : "login";
+    showLoadingModal(
+        requestedAction === "register" ? "Preparing registration..." : "Signing in with Google...",
+        "Verifying your Google account securely."
+    );
     try {
-        const referralCode = getQueryParam('ref') || localStorage.getItem('pendingReferral') || '';
+        const referralCode = getQueryParam("ref") || localStorage.getItem("pendingReferral") || "";
         const response = await fetch(GOOGLE_AUTH_ENDPOINT, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ credential, mode: requestedMode, ref: referralCode })
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                credential,
+                mode: requestedAction,
+                intent: requestedAction,
+                ref: referralCode
+            })
         });
-        const result = await response.json();
+        const result = await response.json().catch(() => ({}));
 
         if (response.ok && result.token) {
-            await completeGoogleSignIn(result);
+            await completeGoogleSignIn(result, requestedAction);
             return;
         }
-
-        // In Register mode, a missing account is deliberately handled as registration.
-        // The API responds with this code when it needs the academic profile fields.
-        if (result.code === 'GOOGLE_PROFILE_REQUIRED') {
+        if (requestedAction === "register" && result.code === "GOOGLE_PROFILE_REQUIRED") {
             closeModal();
-            const profile = getGoogleProfileFromCredential(credential);
-            buildGoogleRegistrationModal(profile, credential, referralCode);
+            await showGoogleRegistrationModal(result.email || result.googleUser?.email || "");
             return;
         }
-        throw new Error(result.message || 'Google sign-in could not be completed.');
+        throw new Error(result.message || "Google sign-in could not be completed.");
     } catch (error) {
-        console.error('Google authentication error:', error);
-        showStatusModal('error', requestedMode === 'register' ? 'Google Registration Failed' : 'Google Sign-In Failed', error.message || 'Please try again.', true);
+        console.error("Google authentication error:", error);
+        showStatusModal("error", "Google Sign-In Failed", error.message || "Please try again.", true);
     } finally {
         googleSignInBusy = false;
     }
 }
 
-async function startGoogleAuthentication() {
-    if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.includes('YOUR_GOOGLE_CLIENT_ID')) {
-        showStatusModal('error', 'Google Sign-In Not Configured', 'The Google Client ID has not been added to this page yet. Please contact the site administrator.', true);
+async function initializeGoogleSignInButtons() {
+    if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.includes("YOUR_GOOGLE_CLIENT_ID")) {
+        console.error("Google Client ID is missing from the page meta tag.");
+        document.querySelectorAll(".google-signin-container").forEach(container => {
+            container.textContent = "Google Sign-In is not configured";
+        });
         return;
     }
-    // Capture the active tab before opening Google's account selector.
-    googleRequestedMode = forms.register?.classList.contains('active') ? 'register' : 'login';
     try {
         await loadGoogleIdentityServices();
         if (!googleSignInInitialized) {
             window.google.accounts.id.initialize({
                 client_id: GOOGLE_CLIENT_ID,
-                callback: (response) => {
-                    if (response?.credential) finishGoogleAuthentication(response.credential, googleRequestedMode);
-                    else showStatusModal('error', 'Google Sign-In Failed', 'Google did not return a valid sign-in credential.', true);
+                callback: response => {
+                    if (response?.credential) finishGoogleAuthentication(response.credential);
+                    else showStatusModal("error", "Google Sign-In Failed", "Google did not return a valid sign-in credential.", true);
                 },
                 auto_select: false,
-                cancel_on_tap_outside: true
+                cancel_on_tap_outside: true,
+                use_fedcm_for_prompt: true
             });
             googleSignInInitialized = true;
         }
-        window.google.accounts.id.prompt((notification) => {
-            if (notification.isNotDisplayed?.() || notification.isSkippedMoment?.()) {
-                const reason = notification.getNotDisplayedReason?.() || notification.getSkippedReason?.() || '';
-                console.warn('Google prompt was not displayed:', reason);
-                if (!googleSignInBusy) showStatusModal('error', 'Google Sign-In Unavailable', 'Google\'s account picker could not be opened. Check that this website is authorized in your Google OAuth settings, then try again.', true);
-            }
+
+        document.querySelectorAll(".google-signin-container").forEach(container => {
+            if (container.dataset.googleRendered === "true") return;
+            container.innerHTML = "";
+            const width = Math.floor(container.getBoundingClientRect().width || 240);
+            window.google.accounts.id.renderButton(container, {
+                type: "standard",
+                theme: "outline",
+                size: "large",
+                text: "continue_with",
+                shape: "rectangular",
+                logo_alignment: "left",
+                width: Math.max(180, Math.min(width, 400)),
+                click_listener: () => {
+                    googleAuthIntent = container.dataset.googleAction === "register" ? "register" : "login";
+                }
+            });
+            container.dataset.googleRendered = "true";
         });
     } catch (error) {
-        console.error(error);
-        showStatusModal('error', 'Google Sign-In Unavailable', error.message || 'Could not load Google sign-in.', true);
+        console.error("Google Sign-In initialization error:", error);
+        document.querySelectorAll(".google-signin-container").forEach(container => {
+            container.textContent = "Google Sign-In could not load. Refresh and try again.";
+        });
     }
 }
 
-document.querySelectorAll('.social-btn.google').forEach(btn => btn.addEventListener('click', startGoogleAuthentication));
-document.querySelectorAll('.social-btn.facebook').forEach(btn => btn.addEventListener('click', () => {
-    showStatusModal('error', 'Facebook Login', 'Facebook login has not been configured yet.', true);
-}));
+initializeGoogleSignInButtons();
+
+document.querySelectorAll(".social-btn.facebook").forEach((btn) => {
+    btn.addEventListener("click", () => {
+        showStatusModal("error", "Facebook Login", "Facebook login has not been configured yet.", true);
+    });
+});
 
 // --- PWA Detection & Configuration ---
 const isPWA = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
