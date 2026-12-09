@@ -619,7 +619,18 @@ async function googleRequestRegistrationProfile(credential) {
     await showGoogleRegistrationModal(result.email || result.googleUser?.email || "");
 }
 
-async function showGoogleRegistrationModal(googleEmail = "") {
+function getGoogleCredentialProfile(credential) {
+    try {
+        const payload = credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+        const decoded = decodeURIComponent(atob(payload).split("").map(ch => "%" + ch.charCodeAt(0).toString(16).padStart(2, "0")).join(""));
+        const claims = JSON.parse(decoded);
+        return { email: claims.email || "", name: claims.name || "" };
+    } catch (_) {
+        return { email: "", name: "" };
+    }
+}
+
+async function showGoogleRegistrationModal(googleEmail = "", suggestedName = "") {
     // Reuse the same school/faculty data sources as the normal registration form.
     let faculties = [];
     try {
@@ -641,7 +652,7 @@ async function showGoogleRegistrationModal(googleEmail = "") {
         <form id="googleRegistrationForm" style="text-align:left;max-height:65vh;overflow-y:auto;padding:0 .15rem;">
             <div class="form-group">
                 <label for="googleRegFullname">Full Name</label>
-                <input id="googleRegFullname" name="fullname" type="text" required autocomplete="name" style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
+                <input id="googleRegFullname" name="fullname" type="text" value="${googleEscape(suggestedName)}" required autocomplete="name" style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
             </div>
             <div class="form-group">
                 <label for="googleRegEmail">Google Email</label>
@@ -819,10 +830,21 @@ async function finishGoogleAuthentication(credential) {
     if (googleSignInBusy) return;
     googleSignInBusy = true;
     const requestedAction = googleAuthIntent === "register" ? "register" : "login";
-    showLoadingModal(
-        requestedAction === "register" ? "Preparing registration..." : "Signing in with Google...",
-        "Verifying your Google account securely."
-    );
+    if (requestedAction === "register") {
+        // Show the completion form immediately after Google returns its credential.
+        // Name/email are prefilled from the credential for convenience; the server
+        // must still verify the credential before creating the account.
+        const googleProfile = getGoogleCredentialProfile(credential);
+        googlePendingCredential = credential;
+        closeModal();
+        try {
+            await showGoogleRegistrationModal(googleProfile.email, googleProfile.name);
+        } catch (error) {
+            showStatusModal("error", "Registration Form Unavailable", error.message || "Please refresh and try again.", true);
+        }
+        return;
+    }
+    showLoadingModal("Signing in with Google...", "Verifying your Google account securely.");
     try {
         const referralCode = getQueryParam("ref") || localStorage.getItem("pendingReferral") || "";
         const response = await fetch(GOOGLE_AUTH_ENDPOINT, {
