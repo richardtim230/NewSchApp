@@ -556,7 +556,7 @@ if (forms.register) {
 })();
 
 // ====== GOOGLE LOGIN & REGISTRATION ======
-const GOOGLE_CLIENT_ID = "45382686301-t4f9l5g6aeefc3q4kokoruomrikd8bq2.apps.googleusercontent.com";
+const GOOGLE_CLIENT_ID = document.querySelector('meta[name="google-client-id"]')?.content?.trim() || "";
 const GOOGLE_AUTH_ENDPOINT = "https://examguide.onrender.com/api/auth/google";
 let googleSignInInitialized = false;
 let googleSignInBusy = false;
