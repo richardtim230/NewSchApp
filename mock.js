@@ -565,7 +565,7 @@ function loadGoogleIdentityServices() {
     return new Promise((resolve, reject) => {
         if (window.google?.accounts?.id) return resolve();
 
-        const existingScript = document.querySelector('script[data-google-identity="true"]');
+        const existingScript = document.querySelector('script[data-google-identity="true"], script[src*="accounts.google.com/gsi/client"]');
         if (!existingScript) {
             const script = document.createElement("script");
             script.src = "https://accounts.google.com/gsi/client";
@@ -650,14 +650,12 @@ async function finishGoogleAuthentication(credential) {
     }
 }
 
-async function startGoogleAuthentication() {
+async function initializeGoogleSignInButtons() {
     if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.includes("YOUR_GOOGLE_CLIENT_ID")) {
-        showStatusModal(
-            "error",
-            "Google Sign-In Not Configured",
-            "The Google Client ID has not been added to this page yet. Please contact the site administrator.",
-            true
-        );
+        console.error("Google Client ID is missing from the page meta tag.");
+        document.querySelectorAll(".google-signin-container").forEach((container) => {
+            container.textContent = "Google Sign-In is not configured";
+        });
         return;
     }
 
@@ -675,37 +673,40 @@ async function startGoogleAuthentication() {
                     }
                 },
                 auto_select: false,
-                cancel_on_tap_outside: true
+                cancel_on_tap_outside: true,
+                use_fedcm_for_prompt: true
             });
             googleSignInInitialized = true;
         }
 
-        window.google.accounts.id.prompt((notification) => {
-            if (
-                notification.isNotDisplayed?.() ||
-                notification.isSkippedMoment?.()
-            ) {
-                const reason = notification.getNotDisplayedReason?.() || notification.getSkippedReason?.() || "";
-                console.warn("Google prompt was not displayed:", reason);
-                if (!googleSignInBusy) {
-                    showStatusModal(
-                        "error",
-                        "Google Sign-In Unavailable",
-                        "Google's account picker could not be opened. Check that this website is authorized in your Google OAuth settings, then try again.",
-                        true
-                    );
-                }
-            }
+        // Use Google's supported button flow. One Tap prompt() can be suppressed
+        // by browser privacy settings and is not reliable as a click-to-sign-in action.
+        document.querySelectorAll(".google-signin-container").forEach((container) => {
+            if (container.dataset.googleRendered === "true") return;
+            container.innerHTML = "";
+            const availableWidth = Math.floor(container.getBoundingClientRect().width || 240);
+            window.google.accounts.id.renderButton(container, {
+                type: "standard",
+                theme: "outline",
+                size: "large",
+                text: "continue_with",
+                shape: "rectangular",
+                logo_alignment: "left",
+                width: Math.max(180, Math.min(availableWidth, 400))
+            });
+            container.dataset.googleRendered = "true";
         });
     } catch (error) {
-        console.error(error);
-        showStatusModal("error", "Google Sign-In Unavailable", error.message || "Could not load Google sign-in.", true);
+        console.error("Google Sign-In initialization error:", error);
+        document.querySelectorAll(".google-signin-container").forEach((container) => {
+            container.textContent = "Google Sign-In could not load. Refresh and try again.";
+        });
     }
 }
 
-document.querySelectorAll(".social-btn.google").forEach((btn) => {
-    btn.addEventListener("click", startGoogleAuthentication);
-});
+// The script is loaded at the end of the page, so the login and registration
+// containers are available when initialization begins.
+initializeGoogleSignInButtons();
 
 document.querySelectorAll(".social-btn.facebook").forEach((btn) => {
     btn.addEventListener("click", () => {
