@@ -1,40 +1,89 @@
+// Service-worker registration and update handling.
+// updateViaCache: 'none' prevents browsers from reusing a cached service-worker
+// script when checking for a new version.
 if ('serviceWorker' in navigator) {
-  // Register on DOMContentLoaded instead of waiting for window 'load' (all images/assets)
-  const registerSW = () => {
-    navigator.serviceWorker.register('../tutor/service-worker.js')
-      .then(registration => {
-        console.log('Service Worker registered successfully:', registration);
-        
-        setInterval(() => {
-          registration.update();
-        }, 60000);
+  const SERVICE_WORKER_URL = '../tutor/service-worker.js';
+  let activeRegistration = null;
+  let reloadAfterControllerChange = false;
 
-        registration.addEventListener('updatefound', () => {
-          const newWorker = registration.installing;
-          newWorker.addEventListener('statechange', () => {
-            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              showUpdatePrompt(registration);
-            }
-          });
-        });
-      })
-      .catch(error => {
-        console.log('Service Worker registration failed:', error);
+  const registerSW = async () => {
+    try {
+      const registration = await navigator.serviceWorker.register(
+        SERVICE_WORKER_URL,
+        { updateViaCache: 'none' }
+      );
+      activeRegistration = registration;
+      console.log('Service Worker registered successfully:', registration);
+
+      // Check immediately, then periodically and whenever the page returns.
+      registration.update().catch(error => {
+        console.warn('Service Worker update check failed:', error);
       });
 
-    navigator.serviceWorker.addEventListener('message', event => {
-      console.log('Message from service worker:', event.data);
-    });
+      setInterval(() => {
+        registration.update().catch(error => {
+          console.warn('Periodic Service Worker update check failed:', error);
+        });
+      }, 5 * 60 * 1000);
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+          registration.update().catch(error => {
+            console.warn('Foreground Service Worker update check failed:', error);
+          });
+        }
+      });
+
+      window.addEventListener('pageshow', () => {
+        registration.update().catch(() => {});
+      });
+
+      // A previous visit may already have installed an update and left it waiting.
+      if (registration.waiting && navigator.serviceWorker.controller) {
+        showUpdatePrompt(registration);
+      }
+
+      registration.addEventListener('updatefound', () => {
+        const newWorker = registration.installing;
+        if (!newWorker) return;
+
+        newWorker.addEventListener('statechange', () => {
+          if (
+            newWorker.state === 'installed' &&
+            navigator.serviceWorker.controller &&
+            registration.waiting
+          ) {
+            showUpdatePrompt(registration);
+          }
+        });
+      });
+    } catch (error) {
+      console.error('Service Worker registration failed:', error);
+    }
   };
 
+  navigator.serviceWorker.addEventListener('message', event => {
+    console.log('Message from service worker:', event.data);
+  });
+
+  // Reload exactly once after the newly activated worker takes control.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloadAfterControllerChange) {
+      reloadAfterControllerChange = false;
+      window.location.reload();
+    }
+  });
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', registerSW);
+    document.addEventListener('DOMContentLoaded', registerSW, { once: true });
   } else {
     registerSW();
   }
 }
 
 function showUpdatePrompt(registration) {
+  if (document.getElementById('pwa-update-prompt')) return;
+
   const updatePrompt = document.createElement('div');
   updatePrompt.id = 'pwa-update-prompt';
   updatePrompt.innerHTML = `
@@ -48,78 +97,61 @@ function showUpdatePrompt(registration) {
       padding: 16px;
       border-radius: 12px;
       box-shadow: 0 10px 25px rgba(0,0,0,0.2);
-      z-index: 999;
+      z-index: 9999;
       font-family: 'Inter', sans-serif;
       animation: slideUp 0.3s ease-out;
     ">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
-        <div style="flex: 1;">
-          <p style="margin: 0; font-weight: 600; font-size: 14px;">App Update Available</p>
-          <p style="margin: 4px 0 0 0; font-size: 12px; opacity: 0.9;">A new version is ready to use</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <div style="flex:1;">
+          <p style="margin:0;font-weight:600;font-size:14px;">App Update Available</p>
+          <p style="margin:4px 0 0;font-size:12px;opacity:0.9;">A new version is ready. Update to get the latest features.</p>
         </div>
         <button id="pwa-update-btn" style="
-          background: white;
-          color: #2563eb;
-          border: none;
-          padding: 8px 16px;
-          border-radius: 6px;
-          font-weight: 600;
-          font-size: 12px;
-          cursor: pointer;
-          white-space: nowrap;
-          transition: all 0.2s;
-        " onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">
-          Update
-        </button>
+          background:white;color:#2563eb;border:none;padding:8px 16px;
+          border-radius:6px;font-weight:600;font-size:12px;cursor:pointer;
+          white-space:nowrap;
+        ">Update</button>
       </div>
     </div>
     <style>
       @keyframes slideUp {
-        from {
-          transform: translateY(120%);
-          opacity: 0;
-        }
-        to {
-          transform: translateY(0);
-          opacity: 1;
-        }
+        from { transform:translateY(120%); opacity:0; }
+        to { transform:translateY(0); opacity:1; }
       }
     </style>
   `;
 
   document.body.appendChild(updatePrompt);
 
-  document.getElementById('pwa-update-btn').addEventListener('click', () => {
-    console.log('Update button clicked');
-    
-    if (registration.waiting) {
-      console.log('Sending SKIP_WAITING message to service worker');
-      registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-      
-      const btn = document.getElementById('pwa-update-btn');
+  document.getElementById('pwa-update-btn').addEventListener('click', async () => {
+    const btn = document.getElementById('pwa-update-btn');
+    const waitingWorker = registration.waiting;
+
+    if (!waitingWorker) {
+      btn.textContent = 'Checking...';
       btn.disabled = true;
-      btn.innerText = 'Updating...';
-      
-      let controllerChanged = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!controllerChanged) {
-          controllerChanged = true;
-          console.log('Controller changed, reloading page...');
-          updatePrompt.remove();
-          window.location.reload();
-        }
-      });
-      
-      setTimeout(() => {
-        if (!controllerChanged) {
-          console.log('Fallback reload');
-          window.location.reload();
-        }
-      }, 3000);
-    } else {
-      console.warn('No waiting service worker found');
-      window.location.reload();
+      try {
+        await registration.update();
+      } catch (error) {
+        console.warn('Could not check for an update:', error);
+      }
+      if (registration.waiting) {
+        registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+        btn.textContent = 'Updating...';
+        reloadAfterControllerChange = true;
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Update';
+        const message = updatePrompt.querySelector('p:nth-child(2)');
+        if (message) message.textContent = 'The update is not ready yet. Please try again shortly.';
+      }
+      return;
     }
+
+    btn.disabled = true;
+    btn.textContent = 'Updating...';
+    reloadAfterControllerChange = true;
+    waitingWorker.postMessage({ type: 'SKIP_WAITING' });
   });
 }
 
