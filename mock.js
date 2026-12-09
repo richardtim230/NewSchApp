@@ -598,7 +598,9 @@ function googleEscape(value) {
     }[ch]));
 }
 
-async function googleRequestRegistrationProfile(credential) {
+async function googleRequestRegistrationProfile(credential, googleProfile = {}) {
+    // Ask the backend first. It verifies the Google credential and checks whether
+    // this email already has an ExamCompass account before showing the form.
     const payload = {
         credential,
         mode: "register",
@@ -616,7 +618,12 @@ async function googleRequestRegistrationProfile(credential) {
         throw new Error(result.message || "Google registration could not be started.");
     }
     googlePendingCredential = credential;
-    await showGoogleRegistrationModal(result.email || result.googleUser?.email || "");
+    const profile = result.googleUser || {};
+    await showGoogleRegistrationModal(
+        result.email || profile.email || googleProfile.email || "",
+        profile.name || googleProfile.name || "",
+        profile.picture || googleProfile.picture || ""
+    );
 }
 
 function getGoogleCredentialProfile(credential) {
@@ -624,14 +631,13 @@ function getGoogleCredentialProfile(credential) {
         const payload = credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
         const decoded = decodeURIComponent(atob(payload).split("").map(ch => "%" + ch.charCodeAt(0).toString(16).padStart(2, "0")).join(""));
         const claims = JSON.parse(decoded);
-        return { email: claims.email || "", name: claims.name || "" };
+        return { email: claims.email || "", name: claims.name || "", picture: claims.picture || "" };
     } catch (_) {
         return { email: "", name: "" };
     }
 }
 
-async function showGoogleRegistrationModal(googleEmail = "", suggestedName = "") {
-    // Reuse the same school/faculty data sources as the normal registration form.
+async function showGoogleRegistrationModal(googleEmail = "", suggestedName = "", googlePicture = "") {
     let faculties = [];
     try {
         const res = await fetch(`${GOOGLE_API_BASE}/faculties`);
@@ -645,65 +651,76 @@ async function showGoogleRegistrationModal(googleEmail = "", suggestedName = "")
     const facultyOptions = faculties.map(f =>
         `<option value="${googleEscape(f._id)}">${googleEscape(f.name)}</option>`
     ).join("");
+    const avatar = googlePicture
+        ? `<img class="google-reg-avatar" src="${googleEscape(googlePicture)}" alt="Google profile picture" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
+        : `<div class="google-reg-avatar-fallback"><i class="bi bi-person-fill"></i></div>`;
 
     openModal(`
-        <div class="modal-title" id="modalTitle">Complete Your ExamGuard Registration</div>
-        <div class="modal-message">Your Google email is verified. Complete the details below to create your account.</div>
-        <form id="googleRegistrationForm" style="text-align:left;max-height:65vh;overflow-y:auto;padding:0 .15rem;">
-            <div class="form-group">
-                <label for="googleRegFullname">Full Name</label>
-                <input id="googleRegFullname" name="fullname" type="text" value="${googleEscape(suggestedName)}" required autocomplete="name" style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
+        <div class="google-registration-shell">
+            <div class="google-reg-heading">
+                <div class="google-reg-brand">${avatar}<span><strong>Welcome to ExamCompass</strong><small>One last step to get started</small></span></div>
+                <h2 id="modalTitle">Complete your registration</h2>
+                <p>Your Google account has been verified. Confirm your details and complete the remaining information below.</p>
+                <div class="google-reg-verified"><i class="bi bi-shield-check"></i> Google email verified</div>
             </div>
-            <div class="form-group">
-                <label for="googleRegEmail">Google Email</label>
-                <input id="googleRegEmail" type="email" value="${googleEscape(googleEmail)}" readonly style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;background:#eef2f7;">
-            </div>
-            <input id="googleRegInstitution" type="hidden" value="OAU">
-            <div class="form-group">
-                <label for="googleRegFaculty">Faculty</label>
-                <select id="googleRegFaculty" required style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
-                    <option value="">Select Faculty</option>${facultyOptions}
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="googleRegDepartment">Department</label>
-                <select id="googleRegDepartment" required disabled style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
-                    <option value="">Select Faculty First</option>
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="googleRegUserType">Account Type</label>
-                <select id="googleRegUserType" required style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
-                    <option value="">Select Account Type</option>
-                    <option value="student">Student</option>
-                    <option value="post_utme">Post-UTME Applicant</option>
-                    <option value="alumni">Alumni</option>
-                    <option value="staff">Staff</option>
-                    <option value="guest">Guest</option>
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="googleRegLevel">Level</label>
-                <select id="googleRegLevel" required style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
-                    <option value="">Select Level</option>
-                    <option value="Post UTME">POST UTME</option>
-                    <option value="100">100</option><option value="200">200</option>
-                    <option value="300">300</option><option value="400">400</option>
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="googleRegPhone">Phone Number</label>
-                <input id="googleRegPhone" type="tel" required pattern="[0-9]{11,14}" maxlength="14" placeholder="08012345678" style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
-            </div>
-            <div class="form-group">
-                <label for="googleRegReferral">Referral ID (Optional)</label>
-                <input id="googleRegReferral" type="text" value="${googleEscape(getQueryParam("ref") || localStorage.getItem("pendingReferral") || "")}" style="width:100%;padding:.65rem;border:1px solid #d6e0ef;border-radius:8px;">
-            </div>
-            <div class="modal-actions">
-                <button type="button" class="modal-btn secondary" id="googleRegCancel">Cancel</button>
-                <button type="submit" class="modal-btn" id="googleRegSubmit">Create Account</button>
-            </div>
-        </form>
+            <form id="googleRegistrationForm" class="google-registration-form">
+                <div class="google-reg-section-title">Personal information</div>
+                <div class="form-group">
+                    <label for="googleRegFullname">Full Name</label>
+                    <input id="googleRegFullname" name="fullname" type="text" value="${googleEscape(suggestedName)}" required autocomplete="name" placeholder="Your full name">
+                </div>
+                <div class="form-group">
+                    <label for="googleRegEmail">Email Address</label>
+                    <input id="googleRegEmail" type="email" value="${googleEscape(googleEmail)}" readonly autocomplete="email">
+                </div>
+                <div class="google-reg-section-title">Academic information</div>
+                <input id="googleRegInstitution" type="hidden" value="OAU">
+                <div class="form-group">
+                    <label for="googleRegFaculty">Faculty</label>
+                    <select id="googleRegFaculty" required><option value="">Select Faculty</option>${facultyOptions}</select>
+                </div>
+                <div class="form-group">
+                    <label for="googleRegDepartment">Department</label>
+                    <select id="googleRegDepartment" required disabled><option value="">Select faculty first</option></select>
+                </div>
+                <div class="google-reg-grid">
+                    <div class="form-group">
+                        <label for="googleRegUserType">Account Type</label>
+                        <select id="googleRegUserType" required>
+                            <option value="">Select Account Type</option>
+                            <option value="student">Student</option>
+                            <option value="post_utme">Post-UTME Applicant</option>
+                            <option value="alumni">Alumni</option>
+                            <option value="staff">Staff</option>
+                            <option value="guest">Guest</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="googleRegLevel">Level</label>
+                        <select id="googleRegLevel" required>
+                            <option value="">Select Level</option>
+                            <option value="Post UTME">POST UTME</option>
+                            <option value="100">100</option><option value="200">200</option>
+                            <option value="300">300</option><option value="400">400</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="google-reg-section-title">Contact and referral</div>
+                <div class="form-group">
+                    <label for="googleRegPhone">Phone Number</label>
+                    <input id="googleRegPhone" type="tel" required pattern="[0-9]{11,14}" maxlength="14" inputmode="numeric" placeholder="08012345678" autocomplete="tel">
+                </div>
+                <div class="form-group">
+                    <label for="googleRegReferral">Referral ID <span>(Optional)</span></label>
+                    <input id="googleRegReferral" type="text" value="${googleEscape(getQueryParam("ref") || localStorage.getItem("pendingReferral") || "")}" placeholder="Enter referral ID">
+                </div>
+                <div class="google-reg-actions">
+                    <button type="button" class="google-reg-cancel" id="googleRegCancel">Cancel</button>
+                    <button type="submit" class="google-reg-submit" id="googleRegSubmit"><span>Complete Registration</span><i class="bi bi-arrow-right"></i></button>
+                </div>
+                <div class="google-reg-secure-note"><i class="bi bi-lock-fill"></i> Your information is submitted securely.</div>
+            </form>
+        </div>
     `, true);
 
     const facultyEl = document.getElementById("googleRegFaculty");
@@ -746,49 +763,39 @@ async function showGoogleRegistrationModal(googleEmail = "", suggestedName = "")
             phone: document.getElementById("googleRegPhone").value.trim(),
             ref: document.getElementById("googleRegReferral").value.trim()
         };
-        if (!details.fullname || !details.faculty || !details.department ||
-            !details.userType || !details.level || !details.phone) {
+        if (!details.fullname || !details.faculty || !details.department || !details.userType || !details.level || !details.phone) {
             showStatusModal("error", "Missing Information", "Please complete all required registration fields.", true);
             return;
         }
-        const facultyName = facultyEl.options[facultyEl.selectedIndex]?.textContent || "";
-        const departmentName = departmentEl.options[departmentEl.selectedIndex]?.textContent || "";
-        showConfirmationModal({
-            "Full Name": details.fullname,
-            "Google Email": googleEmail,
-            "Faculty": facultyName,
-            "Department": departmentName,
-            "Account Type": details.userType,
-            "Level": details.level,
-            "Phone": details.phone,
-            ...(details.ref ? { "Referral ID": details.ref } : {})
-        }, async () => {
-            submit.disabled = true;
-            showLoadingModal("Creating your account...", "Submitting your verified Google registration.");
-            try {
-                const response = await fetch(GOOGLE_AUTH_ENDPOINT, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        credential: googlePendingCredential,
-                        mode: "register",
-                        intent: "register",
-                        ...details
-                    })
-                });
-                const result = await response.json().catch(() => ({}));
-                if (!response.ok || !result.token) {
-                    throw new Error(result.message || "Your account could not be created.");
-                }
-                googlePendingCredential = "";
-                localStorage.removeItem("pendingReferral");
-                await completeGoogleSignIn(result, "register");
-            } catch (error) {
-                console.error("Google registration submission error:", error);
-                showStatusModal("error", "Registration Failed", error.message || "Please try again.", true);
-                submit.disabled = false;
-            }
-        });
+        if (!/^[0-9]{11,14}$/.test(details.phone)) {
+            showStatusModal("error", "Invalid Phone Number", "Enter a valid phone number using 11 to 14 digits.", true);
+            return;
+        }
+        if (!googlePendingCredential) {
+            showStatusModal("error", "Session Expired", "Please restart Google registration.", true);
+            return;
+        }
+
+        submit.disabled = true;
+        submit.innerHTML = '<span class="google-reg-button-spinner"></span> Creating account...';
+        try {
+            const response = await fetch(GOOGLE_AUTH_ENDPOINT, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ credential: googlePendingCredential, mode: "register", intent: "register", ...details })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.token) throw new Error(result.message || "Your account could not be created.");
+            googlePendingCredential = "";
+            localStorage.removeItem("pendingReferral");
+            await completeGoogleSignIn(result, "register");
+        } catch (error) {
+            console.error("Google registration submission error:", error);
+            closeModal();
+            showStatusModal("error", "Registration Failed", error.message || "Please try again.", true);
+            // Keep the verified credential so the user can reopen/retry if the server rejected a transient request.
+            submit.disabled = false;
+        }
     });
 }
 
@@ -831,16 +838,15 @@ async function finishGoogleAuthentication(credential) {
     googleSignInBusy = true;
     const requestedAction = googleAuthIntent === "register" ? "register" : "login";
     if (requestedAction === "register") {
-        // Show the completion form immediately after Google returns its credential.
-        // Name/email are prefilled from the credential for convenience; the server
-        // must still verify the credential before creating the account.
         const googleProfile = getGoogleCredentialProfile(credential);
-        googlePendingCredential = credential;
-        closeModal();
+        showLoadingModal("Checking your Google account...", "Verifying your email and checking your ExamCompass registration.");
         try {
-            await showGoogleRegistrationModal(googleProfile.email, googleProfile.name);
+            await googleRequestRegistrationProfile(credential, googleProfile);
         } catch (error) {
-            showStatusModal("error", "Registration Form Unavailable", error.message || "Please refresh and try again.", true);
+            console.error("Google registration pre-check error:", error);
+            showStatusModal("error", "Google Registration", error.message || "Please try again.", true);
+        } finally {
+            googleSignInBusy = false;
         }
         return;
     }
