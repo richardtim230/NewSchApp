@@ -748,7 +748,7 @@ async function finishGoogleAuthentication(credential, requestedMode) {
 
         // In Register mode, a missing account is deliberately handled as registration.
         // The API responds with this code when it needs the academic profile fields.
-        if (requestedMode === 'register' && result.code === 'GOOGLE_PROFILE_REQUIRED') {
+        if (result.code === 'GOOGLE_PROFILE_REQUIRED') {
             closeModal();
             const profile = getGoogleProfileFromCredential(credential);
             buildGoogleRegistrationModal(profile, credential, referralCode);
