@@ -481,6 +481,7 @@ if (forms.register) {
 
                 const registerResponse = await fetch("https://examguide.onrender.com/api/auth/register", {
                     method: "POST",
+                    credentials: 'include',
                     body: formData
                 });
 
@@ -555,11 +556,131 @@ if (forms.register) {
     });
 })();
 
-document.querySelectorAll('.social-btn').forEach(btn => {
-    btn.addEventListener('click', function() {
-        const platform = btn.classList.contains('google') ? "Google" : "Facebook";
-        showStatusModal("success", `${platform} Login`, `Login with ${platform} is coming soon!`, true);
-    });
+// ===== Google Identity Services: login and registration =====
+const AUTH_API_BASE = 'https://examguide.onrender.com/api';
+let googleClientReady = false;
+
+async function finishGoogleAuthentication(response) {
+    const isRegistering = !!(forms.register && forms.register.classList.contains('active'));
+    const payload = {
+        credential: response.credential,
+        mode: isRegistering ? 'register' : 'login'
+    };
+
+    if (isRegistering) {
+        const faculty = document.getElementById('reg-faculty')?.value || '';
+        const department = document.getElementById('reg-department')?.value || '';
+        const level = document.getElementById('reg-level')?.value || '';
+        const phone = document.getElementById('reg-phone')?.value.trim() || '';
+        if (!faculty || !department || !level || !phone) {
+            showStatusModal('error', 'Complete Your Details', 'On the Register tab, select your Faculty and Department, Level, and enter your Phone Number before continuing with Google.');
+            return;
+        }
+        payload.fullname = document.getElementById('reg-fullname')?.value.trim() || '';
+        payload.faculty = faculty;
+        payload.department = department;
+        payload.level = level;
+        payload.phone = phone;
+        payload.institution = document.getElementById('reg-institution')?.value || 'OAU';
+        payload.userType = document.getElementById('reg-user-type')?.value || 'student';
+        payload.ref = getQueryParam('ref') || localStorage.getItem('pendingReferral') || document.getElementById('reg-referral')?.value.trim() || '';
+    }
+
+    showLoadingModal('Connecting to Google...', 'Verifying your Google account securely.');
+    try {
+        const authResponse = await fetch(`${AUTH_API_BASE}/auth/google`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify(payload)
+        });
+        const authData = await authResponse.json();
+        if (!authResponse.ok || !authData.token) {
+            showStatusModal('error', 'Google Sign-In Failed', authData.message || 'Unable to sign in with Google.');
+            return;
+        }
+
+        localStorage.setItem('student_jwt_token', authData.token);
+        localStorage.setItem('token', authData.token);
+        if (authData.user) localStorage.setItem('studentData', JSON.stringify(authData.user));
+        if (authData.isNewUser) localStorage.removeItem('pendingReferral');
+
+        let user = authData.user || {};
+        try {
+            const profileResponse = await fetch(`${AUTH_API_BASE}/auth/me`, {
+                headers: { Authorization: `Bearer ${authData.token}` },
+                credentials: 'include'
+            });
+            const profileData = await profileResponse.json();
+            if (profileResponse.ok && profileData.user) user = profileData.user;
+        } catch (profileError) {
+            console.warn('Google sign-in succeeded, but profile refresh failed:', profileError);
+        }
+        localStorage.setItem('studentData', JSON.stringify(user));
+
+        const role = user.role || 'student';
+        const welcome = authData.isNewUser ? 'Your account has been created successfully.' : 'You have been signed in successfully.';
+        showStatusModal('success', authData.isNewUser ? 'Registration Successful' : 'Login Successful', welcome, false);
+        setTimeout(() => {
+            const defaultTarget = role === 'superadmin' ? 'supaadmin.html' : 's-dashboard';
+            handleAuthSuccess(defaultTarget);
+        }, 1200);
+    } catch (error) {
+        console.error('Google authentication error:', error);
+        showStatusModal('error', 'Network Error', 'Could not connect to ExamGuard. Please try again.');
+    }
+}
+
+async function initializeGoogleSignIn() {
+    try {
+        const configResponse = await fetch(`${AUTH_API_BASE}/auth/google/config`, { cache: 'no-store' });
+        const config = await configResponse.json();
+        if (!configResponse.ok || !config.clientId) {
+            console.warn('Google sign-in is not configured:', config.message || 'Missing client ID');
+            document.querySelectorAll('.google-signin-host').forEach(host => {
+                host.innerHTML = '<small style="color:#a33;display:block;text-align:center">Google sign-in is temporarily unavailable.</small>';
+            });
+            return;
+        }
+        if (!window.google?.accounts?.id) return;
+        window.google.accounts.id.initialize({
+            client_id: config.clientId,
+            callback: finishGoogleAuthentication,
+            auto_select: false,
+            cancel_on_tap_outside: true
+        });
+        document.querySelectorAll('.google-signin-host').forEach(host => {
+            host.innerHTML = '';
+            window.google.accounts.id.renderButton(host, {
+                type: 'standard',
+                theme: 'outline',
+                size: 'large',
+                text: 'continue_with',
+                shape: 'rectangular',
+                logo_alignment: 'left',
+                width: Math.min(320, Math.max(220, host.clientWidth || 280))
+            });
+        });
+        googleClientReady = true;
+    } catch (error) {
+        console.error('Could not initialise Google sign-in:', error);
+    }
+}
+
+// GIS is loaded asynchronously. Retry briefly until its global API is ready.
+(function waitForGoogleIdentityServices(attempt = 0) {
+    if (window.google?.accounts?.id) {
+        initializeGoogleSignIn();
+    } else if (attempt < 40) {
+        setTimeout(() => waitForGoogleIdentityServices(attempt + 1), 150);
+    } else {
+        console.warn('Google Identity Services did not load. Check network/ad-blocker settings.');
+    }
+})();
+
+// Facebook remains a separate integration and is not enabled by this change.
+document.querySelectorAll('.social-btn.facebook').forEach(btn => {
+    btn.addEventListener('click', () => showStatusModal('error', 'Facebook Login', 'Facebook sign-in has not been configured yet.'));
 });
 
 // --- PWA Detection & Configuration ---
