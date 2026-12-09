@@ -560,6 +560,8 @@ const GOOGLE_CLIENT_ID = document.querySelector('meta[name="google-client-id"]')
 const GOOGLE_AUTH_ENDPOINT = "https://examguide.onrender.com/api/auth/google";
 let googleSignInInitialized = false;
 let googleSignInBusy = false;
+// Updated on every click so the one-time Google callback never keeps a stale tab mode.
+let googleRequestedMode = 'login';
 
 function loadGoogleIdentityServices() {
     return new Promise((resolve, reject) => {
@@ -748,7 +750,7 @@ async function finishGoogleAuthentication(credential, requestedMode) {
 
         // In Register mode, a missing account is deliberately handled as registration.
         // The API responds with this code when it needs the academic profile fields.
-        if (requestedMode === 'register' && result.code === 'GOOGLE_PROFILE_REQUIRED') {
+        if (result.code === 'GOOGLE_PROFILE_REQUIRED') {
             closeModal();
             const profile = getGoogleProfileFromCredential(credential);
             buildGoogleRegistrationModal(profile, credential, referralCode);
@@ -769,14 +771,14 @@ async function startGoogleAuthentication() {
         return;
     }
     // Capture the active tab before opening Google's account selector.
-    const requestedMode = forms.register?.classList.contains('active') ? 'register' : 'login';
+    googleRequestedMode = forms.register?.classList.contains('active') ? 'register' : 'login';
     try {
         await loadGoogleIdentityServices();
         if (!googleSignInInitialized) {
             window.google.accounts.id.initialize({
                 client_id: GOOGLE_CLIENT_ID,
                 callback: (response) => {
-                    if (response?.credential) finishGoogleAuthentication(response.credential, requestedMode);
+                    if (response?.credential) finishGoogleAuthentication(response.credential, googleRequestedMode);
                     else showStatusModal('error', 'Google Sign-In Failed', 'Google did not return a valid sign-in credential.', true);
                 },
                 auto_select: false,
