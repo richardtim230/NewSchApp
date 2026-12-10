@@ -1038,6 +1038,32 @@ fetchRandomMockExams();
         document.body.style.overscrollBehavior = "none";
         document.documentElement.classList.add("pwa-mobile");
     }
+    function getReadableReference(value) {
+        if (!value) return "";
+        if (typeof value === "object") {
+            return value.name || value.title || "";
+        }
+        const text = String(value).trim();
+        // Do not expose raw MongoDB ObjectIds in the interface.
+        if (/^[a-f0-9]{24}$/i.test(text)) return "";
+        return text;
+    }
+
+    function getProfileSubtitle(user) {
+        if (!user) return "";
+        const department = getReadableReference(user.department);
+        const faculty = getReadableReference(user.faculty);
+        const program = getReadableReference(user.program);
+        if (department) return department;
+        if (faculty) return faculty;
+        if (program) return program;
+
+        // Use the user's actual account classification when academic details
+        // are unavailable; never display an ObjectId or assume everyone is a student.
+        const label = user.role || user.userType || "";
+        return String(label).replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+    }
+
     async function fetchUserProfile() {
         try {
             const token = localStorage.getItem('token') || sessionStorage.getItem('token');
@@ -1060,7 +1086,7 @@ fetchRandomMockExams();
             const userDeptEl = document.getElementById('userDepartment');
             const userAvatarEl = document.getElementById('userAvatar');
             if (userNameEl) userNameEl.textContent = currentUser.fullname || currentUser.username || "Student";
-            if (userDeptEl) userDeptEl.textContent = currentUser.department || currentUser.faculty || "Computer Science";
+            if (userDeptEl) userDeptEl.textContent = getProfileSubtitle(currentUser) || "";
             if (userAvatarEl) {
                 const avatarUrl = currentUser.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.fullname || currentUser.username)}&background=2563eb&color=fff`;
                 userAvatarEl.src = avatarUrl;
@@ -1103,7 +1129,7 @@ fetchRandomMockExams();
             const userDeptEl = document.getElementById('userDepartment');
             const userAvatarEl = document.getElementById('userAvatar');
             if(userNameEl) userNameEl.textContent = userName;
-            if(userDeptEl) userDeptEl.textContent = user.department || 'Student';
+            if(userDeptEl) userDeptEl.textContent = getProfileSubtitle(user) || "";
             if(userAvatarEl) userAvatarEl.src = avatar;
         } catch (error) {
             console.error("Error fetching user:", error);
@@ -1449,7 +1475,7 @@ async function loadUserProfile() {
             const data = await response.json();
             const user = data.user || data.data || data;
             document.getElementById("userName").textContent = user.fullname || user.username || "Student";
-            document.getElementById("userDepartment").textContent = user.department || "Student";
+            document.getElementById("userDepartment").textContent = getProfileSubtitle(user) || "";
             const defaultAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.fullname || user.username)}&background=2563eb&color=fff`;
             document.getElementById("userAvatar").src = user.profilePic || user.avatar || defaultAvatar;
         }
