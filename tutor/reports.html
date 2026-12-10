@@ -889,6 +889,10 @@
     .next-exam-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:15px}
     .next-exam-later{border:0;background:transparent;color:#64748b;font-size:12px;font-weight:750;cursor:pointer;padding:8px 0}
     .next-exam-note{color:#94a3b8;font-size:10px;text-align:right}
+    #reopenNextExam{position:fixed;right:22px;bottom:22px;z-index:80;display:inline-flex;align-items:center;gap:9px;padding:13px 18px;border:0;border-radius:999px;background:#1d4ed8;color:#fff;font-size:13px;font-weight:800;box-shadow:0 10px 28px rgba(29,78,216,.32);cursor:pointer;transition:transform .18s ease,box-shadow .18s ease}
+    #reopenNextExam:hover{transform:translateY(-2px);box-shadow:0 14px 32px rgba(29,78,216,.38)}
+    #reopenNextExam[hidden]{display:none}
+    @media(max-width:767px){body{padding-bottom:calc(5.75rem + env(safe-area-inset-bottom))}#reopenNextExam{right:14px;bottom:calc(82px + env(safe-area-inset-bottom));padding:12px 16px;font-size:12px}}
     @media(max-width:520px){#nextExamModal{align-items:flex-end;padding:0}#nextExamModal .next-exam-panel{width:100%;max-height:88vh;border-radius:25px 25px 0 0}.next-exam-hero{padding:25px 21px 22px}.next-exam-content{padding:19px 20px calc(20px + env(safe-area-inset-bottom))}}
     @media(prefers-reduced-motion:reduce){#nextExamModal,#nextExamModal .next-exam-panel,.next-exam-spinner{transition:none;animation:none}}
 
@@ -993,24 +997,27 @@
     <section class="next-exam-panel">
       <header class="next-exam-hero">
         <button type="button" class="next-exam-close" id="nextExamClose" aria-label="Close"><i class="fas fa-times"></i></button>
-        <span class="next-exam-kicker"><i class="fas fa-sparkles"></i> Keep your momentum</span>
-        <h2 id="nextExamHeading">Ready for another confidence boost?</h2>
-        <p id="nextExamMessage">You have completed this exam. A little more practice can take your confidence even further.</p>
+        <span class="next-exam-kicker"><i class="fas fa-book-open"></i> What's next?</span>
+        <h2 id="nextExamHeading">Want to try another set?</h2>
+        <p id="nextExamMessage"></p>
       </header>
       <div class="next-exam-content">
-        <div id="nextExamLoading" class="next-exam-loading"><span class="next-exam-spinner"></span><div><strong>Finding your next challenge…</strong><br><span style="font-size:11px;color:#94a3b8">Checking for another exam in this course.</span></div></div>
+        <div id="nextExamLoading" class="next-exam-loading"><span class="next-exam-spinner"></span><div><strong>Looking for another set…</strong><br><span style="font-size:11px;color:#94a3b8">Just checking what is available for this course.</span></div></div>
         <article id="nextExamCard" class="next-exam-card" hidden>
-          <span class="next-exam-label">Picked for your next practice</span>
+          <span class="next-exam-label">Another set in your course</span>
           <h3 id="nextExamTitle"></h3>
           <div class="next-exam-meta" id="nextExamMeta"></div>
           <p class="next-exam-description" id="nextExamDescription"></p>
           <button type="button" class="next-exam-start" id="nextExamStart">Take this exam <i class="fas fa-arrow-right"></i></button>
         </article>
-        <div id="nextExamEmpty" class="next-exam-empty" hidden><strong style="color:#17243d;font-size:13px">No similar exam is available just yet.</strong><p style="margin-top:5px;color:#64748b;font-size:12px;line-height:1.6">You can still explore the other practice sets and keep building your skills.</p><a href="main-exampage" style="display:inline-block;margin-top:12px;color:#2563eb;font-size:12px;font-weight:800;text-decoration:none">Explore all exams <i class="fas fa-arrow-right"></i></a></div>
-        <div class="next-exam-footer"><button type="button" class="next-exam-later" id="nextExamLater">Maybe later</button><span class="next-exam-note"><i class="fas fa-heart" style="color:#fb7185"></i> Progress comes from practice.</span></div>
+        <div id="nextExamEmpty" class="next-exam-empty" hidden><strong style="color:#17243d;font-size:13px">No other set for this course right now.</strong><p style="margin-top:5px;color:#64748b;font-size:12px;line-height:1.6">Have a look at the other available exams instead.</p><a href="main-exampage" style="display:inline-block;margin-top:12px;color:#2563eb;font-size:12px;font-weight:800;text-decoration:none">Explore all exams <i class="fas fa-arrow-right"></i></a></div>
+        <div class="next-exam-footer"><button type="button" class="next-exam-later" id="nextExamLater">Maybe later</button><span class="next-exam-note"><i class="fas fa-heart" style="color:#fb7185"></i> Keep at it.</span></div>
       </div>
     </section>
   </div>
+  <button type="button" id="reopenNextExam" hidden aria-label="Show another exam recommendation">
+    <i class="fas fa-book-open"></i> Try another set
+  </button>
 
   <nav aria-label="Mobile Navigation" class="md:hidden fixed bottom-0 left-0 z-40 w-full h-16 bg-white border-t border-gray-200 shadow-[0_-4px_20px_rgba(0,0,0,0.04)] flex items-center justify-around px-2">
         <a href="/" class="flex flex-col items-center justify-center text-gray-400 hover:text-pqBlue transition-all">
@@ -1617,7 +1624,6 @@
     }
 
     async function showNextExamPrompt() {
-      if (nextExamPromptShown) return;
       nextExamPromptShown = true;
       const modal = document.getElementById('nextExamModal');
       if (!modal) return;
@@ -1626,13 +1632,24 @@
       document.body.style.overflow = 'hidden';
 
       const percentage = Number(document.getElementById('score-percent')?.textContent?.replace('%', '')) || 0;
+      const rawName = String(examInfo.student || '').trim();
+      const firstName = rawName ? rawName.split(/\s+/)[0] : '';
+      const course = String(completedExamMeta.subject || examInfo.course || 'this course').trim();
+      const greeting = firstName ? `${firstName}, ` : '';
       const message = document.getElementById('nextExamMessage');
-      if (message) {
-        message.textContent = percentage >= 80
-          ? 'Excellent work! You have built great momentum. Take another exam in this course and challenge yourself to go even further.'
-          : percentage >= 50
-            ? 'Well done for completing this exam. Another round in the same course can help strengthen what you know and make you even more confident.'
-            : 'Every attempt teaches you something valuable. Try another exam in this course, practise what you have learned and give yourself another chance to improve.';
+      const heading = document.getElementById('nextExamHeading');
+      if (percentage >= 80) {
+        if (heading) heading.textContent = 'You did well on this one!';
+        if (message) message.textContent = `${greeting}${percentage}% is a really good score. If you're up for it, try another ${course} set and see if you can do even better.`;
+      } else if (percentage >= 60) {
+        if (heading) heading.textContent = 'Nice one. Keep going!';
+        if (message) message.textContent = `${greeting}you got ${percentage}%. That's a decent attempt. Try one more ${course} set and see if you can push that score higher.`;
+      } else if (percentage >= 40) {
+        if (heading) heading.textContent = 'You can still turn this around.';
+        if (message) message.textContent = `${greeting}${percentage}% this time. Take another look at the questions you missed, then try a different ${course} set. You can improve on this.`;
+      } else {
+        if (heading) heading.textContent = "Don't leave it here.";
+        if (message) message.textContent = `${greeting}this one was a bit tough — you got ${percentage}%. Go through the corrections and give another ${course} set a try. Your next attempt can be better.`;
       }
 
       const exam = await findSimilarExam();
@@ -1648,12 +1665,14 @@
       const durationText = Number.isFinite(duration) && duration > 0 ? `${Math.round(duration / 60)} mins` : '';
       const meta = [exam.subject || completedExamMeta.subject, type === 'hybrid' ? 'Mixed questions' : type === 'theory' ? 'Theory' : 'CBT', durationText].filter(Boolean);
       document.getElementById('nextExamMeta').textContent = meta.join('  •  ');
-      document.getElementById('nextExamDescription').textContent = exam.description || 'A fresh set of questions in the same course. Keep practising, reinforce the important ideas and watch your confidence grow.';
+      document.getElementById('nextExamDescription').textContent = exam.description || `Another ${completedExamMeta.subject || 'course'} set is ready. Give it a go.`;
       document.getElementById('nextExamCard').hidden = false;
     }
 
     function setupNextExamEndPrompt() {
       const results = document.getElementById('results-list');
+      const reopenButton = document.getElementById('reopenNextExam');
+      if (reopenButton) reopenButton.hidden = false;
       if (!results || !('IntersectionObserver' in window)) return;
       const sentinel = document.createElement('div');
       sentinel.id = 'nextExamEndSentinel';
@@ -1669,6 +1688,7 @@
       observer.observe(sentinel);
     }
 
+    document.getElementById('reopenNextExam')?.addEventListener('click', showNextExamPrompt);
     document.getElementById('nextExamClose')?.addEventListener('click', closeNextExamPrompt);
     document.getElementById('nextExamLater')?.addEventListener('click', closeNextExamPrompt);
     document.getElementById('nextExamModal')?.addEventListener('click', event => {
