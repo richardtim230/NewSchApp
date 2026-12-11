@@ -1,0 +1,2744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Upload & Manage Questions | ExamCompass</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
+  <script src="https://cdn.quilljs.com/1.3.6/quill.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f4f6ff',
+              100: '#e8ebff',
+              500: '#4f46e5',
+              600: '#3f38f1',
+              700: '#352ce8',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+    body { font-family: 'Plus Jakarta Sans', sans-serif; }
+    
+    .ql-toolbar.ql-snow {
+      border: 1px solid #e5e7eb !important;
+      border-bottom: none !important;
+      border-radius: 0.75rem 0.75rem 0 0 !important;
+      background-color: #f8fafc;
+      padding: 0.6rem 1rem !important;
+    }
+    .ql-container.ql-snow {
+      border: 1px solid #e5e7eb !important;
+      border-radius: 0 0 0.75rem 0.75rem !important;
+      background-color: #ffffff;
+      font-size: 0.925rem;
+    }
+    .ql-editor { min-height: 80px; }
+    
+    .answer-opt-box label { min-width: 2em; }
+    .custom-table thead th,
+    .custom-table tbody td { white-space: normal; word-break: break-word; }
+    .truncate-cell {
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    @media (max-width: 600px) {
+      .truncate-cell { max-width: 80px; }
+    }
+    .edit-modal-bg {
+      position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
+      background: rgba(0,0,0,0.40); z-index: 1000;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .edit-modal-panel {
+      background: #fff; border-radius: 1em; max-width: 99vw; width: 100%; max-height: 98vh;
+      overflow-y: auto; box-shadow: 0 8px 40px rgba(0,0,0,0.18);
+      padding: 2em 1em;
+    }
+    .prose img { max-width: 100%; height: auto; }
+    #edit-q-editor .ql-container,
+    #edit-optA .ql-container, #edit-optB .ql-container,
+    #edit-optC .ql-container, #edit-optD .ql-container,
+    #edit-expl-editor .ql-container,
+    #edit-cbt-q-editor .ql-container,
+    #edit-cbt-optA .ql-container, #edit-cbt-optB .ql-container,
+    #edit-cbt-optC .ql-container, #edit-cbt-optD .ql-container,
+    #edit-cbt-expl .ql-container,
+    #edit-theory-q-editor .ql-container,
+    #edit-theory-sample .ql-container {
+      min-height: 64px;
+      margin-bottom: 1.25rem;
+    }
+
+    .tab-btn {
+      @apply flex-1 py-3.5 px-4 font-semibold text-sm rounded-xl border transition-all duration-200 flex items-center justify-center gap-2;
+    }
+    .tab-btn.active {
+      @apply bg-indigo-50/80 border-indigo-200 text-indigo-600 shadow-sm;
+    }
+    .tab-btn.inactive {
+      @apply bg-white border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-700;
+    }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    /* Clear, branded CBT / Theory segmented control. */
+    .exam-mode-switch {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+      padding: 7px; border: 1px solid #e7eaf0; border-radius: 17px;
+      background: #eef1f6; max-width: 680px; box-shadow: inset 0 1px 2px rgba(15,23,42,.035);
+    }
+    .exam-mode-switch .tab-btn {
+      position: relative; min-height: 62px; border: 1px solid transparent !important;
+      border-radius: 12px !important; padding: 12px 18px !important;
+      display: flex; align-items: center; justify-content: center; gap: 11px;
+      font-size: 14px; font-weight: 750; letter-spacing: -.01em;
+      transition: background .2s ease, color .2s ease, box-shadow .2s ease, transform .2s ease;
+    }
+    .exam-mode-switch .tab-btn svg { width: 21px; height: 21px; flex: 0 0 auto; }
+    .exam-mode-switch .tab-btn.active {
+      color: #fff !important; border-color: #172b4d !important;
+      background: linear-gradient(135deg, #142847 0%, #203e68 100%) !important;
+      box-shadow: 0 5px 13px rgba(20,40,71,.19), inset 0 1px 0 rgba(255,255,255,.12) !important;
+    }
+    .exam-mode-switch .tab-btn.active::after {
+      content: ''; position: absolute; bottom: 5px; left: 28%; right: 28%; height: 3px;
+      border-radius: 9px; background: #e4b84f;
+    }
+    .exam-mode-switch .tab-btn.inactive {
+      color: #64748b !important; background: transparent !important;
+      border-color: transparent !important; box-shadow: none !important;
+    }
+    .exam-mode-switch .tab-btn.inactive:hover { color: #1e3a5f !important; background: rgba(255,255,255,.8) !important; }
+    .eh-brand-logo { width: 48px; height: 48px; object-fit: contain; border-radius: 12px; background: #fff; flex: 0 0 auto; }
+    @media (max-width: 520px) {
+      .exam-mode-switch { gap: 5px; padding: 5px; }
+      .exam-mode-switch .tab-btn { min-height: 56px; padding: 10px 7px !important; gap: 7px; font-size: 12px; }
+      .exam-mode-switch .tab-btn svg { width: 18px; height: 18px; }
+    }
+    .rubric-item {
+      @apply p-4 bg-gray-50 border border-gray-200 rounded-xl mb-3;
+    }
+    .keyword-tag {
+      @apply inline-block bg-indigo-100 text-indigo-700 px-2.5 py-1 rounded-md text-xs font-semibold mr-1.5 mb-1.5;
+    }
+
+
+    /* Desktop-first workspace layout. Mobile layout remains unchanged. */
+    @media (min-width: 1024px) {
+      :root { --eh-sidebar: 252px; --eh-header: 68px; }
+      html, body { min-height: 100%; }
+      body { padding-bottom: 0 !important; background: #f6f7fb !important; }
+      header { height: var(--eh-header); }
+      header > div.max-w-5xl {
+        max-width: none !important; width: 100%; height: var(--eh-header);
+        padding-left: calc(var(--eh-sidebar) + 30px) !important;
+        padding-right: 36px !important;
+      }
+      main.max-w-5xl {
+        max-width: 1600px !important;
+        width: calc(100% - var(--eh-sidebar) - 64px) !important;
+        margin: 0 32px 0 calc(var(--eh-sidebar) + 32px) !important;
+        padding: 30px 0 56px !important;
+      }
+      #dashboard-view, #questions-view { width: 100%; }
+      #dashboard-view > .bg-gradient-to-r {
+        min-height: 170px; padding: 32px 40px !important; border-radius: 22px !important;
+      }
+      #dashboard-view > .bg-white,
+      #questions-view > .bg-white,
+      #results-section {
+        border-radius: 20px !important; padding: 30px 34px !important;
+        box-shadow: 0 5px 22px rgba(26, 39, 75, .045) !important;
+      }
+      #examset-form { max-width: 1180px; }
+      #examset-form > div.grid { grid-template-columns: 260px minmax(0,1fr) !important; gap: 12px 24px !important; }
+      #examset-form > div.grid > div.sm\:col-span-2 { grid-column: 2 / 3 !important; }
+      #examset-form > div.grid > div.relative,
+      #examset-form > div.grid > div:not(.relative) { grid-column: 2 / 3; }
+      #examset-form > div.grid > label { grid-column: 1 / 2; align-self: center; }
+      #examset-form > div.pt-4 { margin-left: 284px; display: flex; align-items: center; gap: 14px; }
+      #examset-form > div.pt-4 button { width: auto !important; min-width: 210px; }
+      #results-section {
+        width: calc(100% - var(--eh-sidebar) - 64px) !important;
+        max-width: 1600px; margin: 0 32px 48px calc(var(--eh-sidebar) + 32px) !important;
+      }
+      nav[aria-label="Bottom Navigation"] { display: none !important; }
+      #eh-desktop-sidebar {
+        position: fixed; z-index: 40; top: var(--eh-header); left: 0; bottom: 0;
+        width: var(--eh-sidebar); display: flex; flex-direction: column;
+        background: #fff; border-right: 1px solid #e9edf5;
+        padding: 24px 16px 18px; box-shadow: 5px 0 24px rgba(26,39,75,.025);
+      }
+      #eh-desktop-sidebar .eh-nav-link {
+        display: flex; align-items: center; gap: 13px; width: 100%; min-height: 48px;
+        padding: 0 14px; margin: 4px 0; border-radius: 12px; color: #64748b;
+        font-size: 13px; font-weight: 650; text-decoration: none; transition: .18s ease;
+        border: 0; background: transparent; text-align: left; cursor: pointer;
+      }
+      #eh-desktop-sidebar .eh-nav-link:hover { background: #f5f6ff; color: #4f46e5; }
+      #eh-desktop-sidebar .eh-nav-link.active { background: #eef0ff; color: #4f46e5; box-shadow: inset 3px 0 0 #4f46e5; }
+      #eh-desktop-sidebar .eh-nav-link svg { width: 19px; height: 19px; flex: 0 0 auto; }
+      #eh-desktop-sidebar .eh-nav-caption { padding: 0 14px; margin: 8px 0 10px; color: #a0aabe; font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+      #eh-desktop-sidebar .eh-sidebar-bottom { margin-top: auto; border-top: 1px solid #eef1f6; padding-top: 16px; }
+      #eh-desktop-sidebar .eh-brand { display:flex; align-items:center; gap:11px; padding: 0 10px 22px; border-bottom:1px solid #eef1f6; margin-bottom:20px; }
+      #eh-desktop-sidebar .eh-brand-logo { width:48px;height:48px;object-fit:contain;border-radius:10px;background:#fff;flex:0 0 auto; }
+      #eh-desktop-sidebar .eh-brand-name { font-size:15px;font-weight:850;color:#111827;letter-spacing:-.04em; }
+      #eh-desktop-sidebar .eh-brand-sub { font-size:10px;color:#94a3b8;margin-top:2px; }
+
+      /* Refined desktop alignment: the sidebar replaces the hamburger menu. */
+      header > div.max-w-5xl > div:first-child > button { display: none !important; }
+      header > div.max-w-5xl { padding-left: calc(var(--eh-sidebar) + 32px) !important; }
+
+      /* Lift the sidebar brand/navigation slightly for a tighter dashboard start. */
+      #eh-desktop-sidebar { padding-top: 14px !important; }
+      #eh-desktop-sidebar .eh-brand {
+        padding-top: 0 !important;
+        padding-bottom: 16px !important;
+        margin-bottom: 14px !important;
+      }
+      #eh-desktop-sidebar .eh-nav-caption { margin-top: 5px !important; }
+
+      /* Center the workspace in the usable area to the right of the sidebar. */
+      main.max-w-5xl {
+        width: calc(100% - var(--eh-sidebar)) !important;
+        max-width: none !important;
+        margin: 0 0 0 var(--eh-sidebar) !important;
+        padding: 30px clamp(28px, 4vw, 64px) 56px !important;
+        box-sizing: border-box;
+      }
+      #dashboard-view, #questions-view {
+        width: 100%;
+        max-width: 1440px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+      #results-section {
+        width: min(calc(100vw - var(--eh-sidebar) - 96px), 1440px) !important;
+        max-width: 1440px !important;
+        margin: 0 48px 48px max(calc(var(--eh-sidebar) + 48px), calc((100vw + var(--eh-sidebar) - 1440px) / 2)) !important;
+      }
+    }
+    @media (min-width: 1024px) {
+      /* Desktop workspace: balanced margins, readable form width and a true app shell. */
+      body { overflow-x: hidden; }
+      header { position: sticky; top: 0; }
+      #eh-desktop-sidebar { overflow-y: auto; }
+      main.max-w-5xl {
+        min-height: calc(100vh - var(--eh-header));
+        padding-top: 34px !important;
+        padding-bottom: 72px !important;
+      }
+      #dashboard-view > .bg-gradient-to-r {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 28px; margin-bottom: 24px;
+      }
+      #dashboard-view > .bg-white,
+      #questions-view > .bg-white {
+        border: 1px solid #edf0f6;
+      }
+      #examset-form { width: 100%; max-width: 1120px; }
+      #examset-form input, #examset-form select {
+        min-height: 46px;
+      }
+      #examset-form > div.pt-4 { flex-wrap: wrap; }
+      #results-section {
+        box-sizing: border-box;
+        width: min(calc(100vw - var(--eh-sidebar) - 96px), 1440px) !important;
+        margin-left: max(calc(var(--eh-sidebar) + 48px), calc((100vw + var(--eh-sidebar) - 1440px) / 2)) !important;
+      }
+    }
+    @media (max-width: 1023.98px) {
+      /* Keep the mobile drawer vertical; the old rule omitted flex-direction: column. */
+      #eh-desktop-sidebar {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        box-sizing: border-box !important;
+        position: fixed !important;
+        z-index: 1002 !important;
+        top: 0 !important;
+        left: 0 !important;
+        bottom: 0 !important;
+        width: min(82vw, 300px) !important;
+        max-width: min(82vw, 300px) !important;
+        min-width: 0 !important;
+        height: 100vh !important;
+        height: 100dvh !important;
+        padding: 22px 16px 24px !important;
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+        background: #fff !important;
+        box-shadow: 12px 0 36px rgba(15,23,42,.16) !important;
+        transform: translateX(-110%);
+        transition: transform .25s ease;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      #eh-desktop-sidebar .eh-brand {
+        display: flex !important;
+        align-items: center !important;
+        gap: 11px !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        padding: 0 4px 18px !important;
+        margin: 0 0 20px !important;
+        border-bottom: 1px solid #eef1f6 !important;
+        box-sizing: border-box !important;
+      }
+      #eh-desktop-sidebar .eh-brand-logo {
+        width: 42px !important;
+        height: 42px !important;
+        flex: 0 0 42px !important;
+        object-fit: contain !important;
+      }
+      #eh-desktop-sidebar .eh-brand-name {
+        font-size: 15px !important;
+        line-height: 1.3 !important;
+        font-weight: 850 !important;
+        white-space: nowrap !important;
+      }
+      #eh-desktop-sidebar .eh-brand-sub { font-size: 10px !important; line-height: 1.4 !important; }
+      #eh-desktop-sidebar .eh-nav-caption {
+        display: block !important;
+        padding: 0 12px !important;
+        margin: 0 0 10px !important;
+        color: #94a3b8 !important;
+        font-size: 10px !important;
+        font-weight: 800 !important;
+        letter-spacing: .12em !important;
+        text-transform: uppercase !important;
+      }
+      #eh-desktop-sidebar .eh-nav-link {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        gap: 14px !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        min-height: 52px !important;
+        box-sizing: border-box !important;
+        padding: 0 14px !important;
+        margin: 4px 0 !important;
+        border: 0 !important;
+        border-radius: 12px !important;
+        background: transparent !important;
+        color: #475569 !important;
+        font-family: inherit !important;
+        font-size: 14px !important;
+        font-weight: 650 !important;
+        line-height: 1.35 !important;
+        text-align: left !important;
+        text-decoration: none !important;
+        white-space: normal !important;
+        cursor: pointer;
+      }
+      #eh-desktop-sidebar .eh-nav-link svg {
+        display: block !important;
+        width: 22px !important;
+        height: 22px !important;
+        min-width: 22px !important;
+        min-height: 22px !important;
+        flex: 0 0 22px !important;
+      }
+      #eh-desktop-sidebar .eh-nav-link.active {
+        color: #4f46e5 !important;
+        background: #eef0ff !important;
+        box-shadow: inset 3px 0 0 #4f46e5 !important;
+      }
+      #eh-desktop-sidebar .eh-nav-link:hover {
+        color: #4f46e5 !important;
+        background: #f5f6ff !important;
+      }
+      #eh-desktop-sidebar .eh-sidebar-bottom {
+        display: block !important;
+        width: 100% !important;
+        margin-top: auto !important;
+        padding-top: 16px !important;
+        border-top: 1px solid #eef1f6 !important;
+      }
+      #eh-desktop-sidebar.eh-mobile-open {
+        transform: translateX(0);
+        visibility: visible;
+        pointer-events: auto;
+      }
+      #eh-mobile-menu-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 1001;
+        background: rgba(15,23,42,.42);
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity .2s ease, visibility .2s ease;
+      }
+      #eh-mobile-menu-backdrop.eh-visible {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+      }
+      body.eh-menu-open { overflow: hidden; }
+      header > div.max-w-5xl > div:first-child > button { display: inline-flex !important; }
+      main.max-w-5xl { width: auto !important; margin-left: auto !important; margin-right: auto !important; }
+    }
+    @media (min-width: 1024px) {
+      #eh-mobile-menu-backdrop { display: none !important; }
+    }
+  .wizard-step{padding:.45rem .65rem;border-radius:.65rem;background:#f3f4f6;color:#6b7280;white-space:nowrap}.wizard-step.active{background:#e0e7ff;color:#4338ca}.wizard-step.done{background:#dcfce7;color:#166534}.eh-loading{pointer-events:none;opacity:.7}.eh-spinner{width:15px;height:15px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:ehspin .7s linear infinite}@keyframes ehspin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body class="bg-[#f8f9fc] min-h-screen text-gray-800 pb-28">
+
+  <header class="bg-white border-b border-gray-100 sticky top-0 z-50">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <button type="button" id="eh-mobile-menu-toggle" aria-label="Open navigation menu" aria-controls="eh-desktop-sidebar" aria-expanded="false" class="p-2 text-gray-500 hover:text-gray-700 rounded-lg hover:bg-gray-50">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div class="flex items-center gap-2.5">
+          <img src="data:image/webp;base64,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" alt="ExamCompass logo" class="w-10 h-10 object-contain rounded-xl bg-white" />
+          <span class="text-xl font-extrabold tracking-tight text-slate-900">Exam<span class="text-indigo-600">Compass</span></span>
+        </div>
+      </div>
+      <div class="flex items-center gap-4">
+        <button type="button" class="relative p-2 text-gray-500 hover:text-gray-700 rounded-full hover:bg-gray-50">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+          <span class="absolute top-1 right-1 w-4 h-4 bg-red-500 text-white font-bold text-[10px] rounded-full flex items-center justify-center">3</span>
+        </button>
+        <img id="user-avatar" loading="lazy" class="w-10 h-10 rounded-full border-2 border-indigo-100 object-cover bg-gray-200" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80" alt="Profile" />
+      </div>
+    </div>
+  </header>
+
+  <div id="eh-mobile-menu-backdrop" aria-hidden="true"></div>
+  <aside id="eh-desktop-sidebar" aria-label="Main navigation">
+    <div class="eh-brand">
+      <img src="data:image/webp;base64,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" alt="ExamCompass logo" class="eh-brand-logo" />
+      <div><div class="eh-brand-name">Exam<span style="color:#4f46e5">Compass</span></div><div class="eh-brand-sub">Question management</div></div>
+    </div>
+    <div class="eh-nav-caption">Workspace</div>
+    <a href="/NextWeb/earning.html" id="desk-nav-dashboard" class="eh-nav-link"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h4v-6h4v6h4a1 1 0 001-1V10"/></svg> Earnings</a>
+    <button type="button" id="desk-nav-questions" class="eh-nav-link" onclick="switchMainView('questions')"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3h9l3 3v15H6a2 2 0 01-2-2V5a2 2 0 012-2zM9 9h6M9 13h6M9 17h4"/></svg> Questions</button>
+    <button type="button" id="desk-nav-upload" class="eh-nav-link active" onclick="switchMainView('dashboard'); scrollToUpload()"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 16V4m0 0L8 8m4-4l4 4M5 14v4a2 2 0 002 2h10a2 2 0 002-2v-4"/></svg> Upload Questions</button>
+    <button type="button" id="desk-nav-links" class="eh-nav-link" onclick="showLinksSection()">↗ Exam Links</button>
+    <button type="button" id="desk-nav-results" class="eh-nav-link" onclick="switchMainView('dashboard'); openResultsPanel()"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19V9m5 10V5m5 14v-7m5 7V3"/></svg> Results</button>
+    <div class="eh-sidebar-bottom"><a href="/NextWeb/view-pro.html" id="desk-nav-profile" class="eh-nav-link"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 21a8 8 0 00-16 0M12 13a4 4 0 100-8 4 4 0 000 8z"/></svg> Profile</a></div>
+  </aside>
+
+  <main class="max-w-5xl mx-auto px-4 sm:px-6 pt-6">
+
+    <div id="dashboard-view" class="space-y-6">
+
+      <div class="bg-gradient-to-r from-[#f0f3ff] via-[#f4f0ff] to-[#f8efff] border border-indigo-100/60 rounded-3xl p-6 sm:p-8 mb-6 flex items-center justify-between shadow-sm relative overflow-hidden">
+        <div class="z-10">
+          <p class="text-xs sm:text-sm font-bold uppercase tracking-wider text-indigo-900/60 mb-1">Welcome back,</p>
+          <h1 class="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight flex items-center gap-2">
+            <span id="user-fullname">
+              <span class="inline-block w-32 h-7 bg-indigo-200/60 rounded-lg animate-pulse align-middle"></span>
+            </span>
+            <span class="inline-block animate-pulse">👋</span>
+          </h1>
+          <p class="text-sm text-gray-600 mt-1">Upload questions and build quality assessments.</p>
+          <div id="user-role" class="text-xs text-gray-500 mt-2">
+            <span class="inline-block w-20 h-4 bg-gray-200 rounded animate-pulse"></span>
+          </div>
+        </div>
+        <div class="hidden sm:flex items-center justify-center pr-4">
+          <div class="w-24 h-24 bg-white/80 backdrop-blur rounded-2xl shadow-sm border border-white flex items-center justify-center text-indigo-600">
+            <svg class="w-14 h-14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="mb-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div><p class="font-bold text-amber-900 text-sm">Share knowledge. Help others prepare.</p><p class="text-xs sm:text-sm text-amber-800 mt-1">Anyone can upload and share mock tests or practice questions. Only verified users and publishers are eligible to earn from their uploads.</p></div>
+        <a href="/eligibility" class="shrink-0 inline-flex items-center justify-center rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-4 py-2.5 text-xs font-bold">How to be verified / eligible</a>
+      </div>
+      <div class="mb-5 rounded-2xl border border-indigo-100 bg-white p-4">
+        <div class="flex items-center gap-2 text-xs sm:text-sm font-semibold text-gray-600"><span class="wizard-step active" data-step="1">1. Create set</span><span>›</span><span class="wizard-step" data-step="2">2. Select mode</span><span>›</span><span class="wizard-step" data-step="3">3. Upload method</span><span>›</span><span class="wizard-step" data-step="4">4. Preview</span><span>›</span><span class="wizard-step" data-step="5">5. Share link</span></div>
+      </div>
+      <div class="bg-white border border-gray-100 rounded-3xl p-6 sm:p-8 shadow-sm mb-6" id="create-set-step">
+        <div class="flex items-start gap-3.5 mb-6">
+          <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0 mt-0.5">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+          </div>
+          <div>
+            <h2 class="text-lg font-bold text-gray-900">Upload & Manage Question Sets</h2>
+            <p class="text-xs sm:text-sm text-gray-500">Create and manage CBT and Theory exam question sets.</p>
+          </div>
+        </div>
+
+        <form id="examset-form" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-center">
+            <label class="text-sm font-semibold text-gray-700">Exam Access Code</label>
+            <div class="sm:col-span-2 relative">
+              <input type="text" id="accessCode" required class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm" placeholder="e.g. ENG101-2024-1" />
+              <span class="absolute right-3.5 top-3 text-gray-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
+              </span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-start">
+            <label for="examCategory" class="text-sm font-semibold text-gray-700 pt-3">Exam Category</label>
+            <div class="sm:col-span-2">
+              <select id="examCategory" required class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm">
+                <option value="">Select exam category</option>
+                <option value="University">University</option>
+                <option value="Polytechnic">Polytechnic</option>
+                <option value="College">College</option>
+                <option value="Post-UTME">Post-UTME</option>
+                <option value="WAEC">WAEC</option>
+                <option value="NECO">NECO</option>
+                <option value="JAMB">JAMB</option>
+              </select>
+              <p class="text-xs text-gray-400 mt-1.5">Choose the examination category this question set belongs to.</p>
+            </div>
+          </div>
+
+          <div id="university-study-fields" class="hidden space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-start">
+              <label for="institutionName" class="text-sm font-semibold text-gray-700 pt-3">University Name</label>
+              <div class="sm:col-span-2">
+                <input type="text" id="institutionName" maxlength="120" autocomplete="organization" placeholder="e.g. Obafemi Awolowo University"
+                  class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm">
+                <p class="text-xs text-gray-400 mt-1.5">Enter the university this exam belongs to. Use its full, commonly recognised name.</p>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-start">
+              <label for="studyLevel" class="text-sm font-semibold text-gray-700 pt-3">University Level</label>
+              <div class="sm:col-span-2">
+                <select id="studyLevel" class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm">
+                  <option value="">Select undergraduate or postgraduate</option>
+                  <option value="Undergraduate">Undergraduate</option>
+                  <option value="Postgraduate">Postgraduate</option>
+                </select>
+              </div>
+            </div>
+            <div id="undergraduate-level-field" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-start">
+              <label for="academicLevel" class="text-sm font-semibold text-gray-700 pt-3">Undergraduate Level</label>
+              <div class="sm:col-span-2">
+                <select id="academicLevel" class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm">
+                  <option value="">Select academic level</option>
+                  <option value="100">100 Level</option>
+                  <option value="200">200 Level</option>
+                  <option value="300">300 Level</option>
+                  <option value="400">400 Level</option>
+                  <option value="500">500 Level</option>
+                </select>
+              </div>
+            </div>
+            <p id="postgraduate-note" class="hidden text-xs text-indigo-700">Postgraduate exam selected. No undergraduate level is required.</p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-center">
+            <label class="text-sm font-semibold text-gray-700">Subject (e.g. CHM101)</label>
+            <div class="sm:col-span-2">
+              <input type="text" id="subject" required class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm" placeholder="Select or type subject" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-center">
+            <label class="text-sm font-semibold text-gray-700">Exam Title (optional)</label>
+            <div class="sm:col-span-2">
+              <input type="text" id="title" class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm" placeholder="Enter exam title"/>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-center">
+            <label class="text-sm font-semibold text-gray-700">Tags (comma separated)</label>
+            <div class="sm:col-span-2">
+              <input type="text" id="tags" class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm" placeholder="e.g. undergraduate, university, final"/>
+            </div>
+          </div>
+
+          <div class="pt-4 space-y-3">
+            <button type="button" id="save-examset-btn" class="w-full bg-[#3b4ae4] hover:bg-indigo-700 text-white font-semibold py-3.5 px-6 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 text-sm">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
+              Save / Select Exam Set
+            </button>
+            <button type="button" id="delete-examset-btn" class="w-full bg-white border border-red-200 hover:bg-red-50 text-red-600 font-semibold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 text-sm">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              Delete Exam Set
+            </button>
+          </div>
+
+          <div class="flex items-center justify-between pt-1">
+            <span class="font-semibold text-indigo-600 text-sm" id="selected-examset"></span>
+            <div id="form-message" class="text-sm font-medium"></div>
+          </div>
+        </form>
+      </div>
+
+      <div id="mode-step" class="hidden"><p class="text-sm font-bold text-gray-800 mb-3">Step 2 — Select question mode</p><div class="exam-mode-switch mb-6" role="tablist" aria-label="Question type">
+        <button id="tab-cbt" class="tab-btn active" onclick="switchTab('cbt')">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+          CBT (Multiple Choice)
+        </button>
+        <button id="tab-theory" class="tab-btn inactive" onclick="switchTab('theory')">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 01 2-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          Theory (Essay/Open-Ended)
+        </button>
+      </div>
+
+      <div id="upload-method-step" class="hidden"><p class="text-sm font-bold text-gray-800 mb-3">Step 3 — Choose how to upload questions</p><div id="cbt-tab" class="tab-content active">
+        <div class="grid grid-cols-2 gap-3 mb-6">
+          <button id="switch-to-json-cbt" type="button" class="py-3 px-4 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-sm flex items-center justify-center gap-2 transition-all">
+            <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            Upload JSON (Bulk)
+          </button>
+          <button id="switch-to-manual-cbt" type="button" class="py-3 px-4 rounded-xl border border-indigo-200 bg-indigo-50/50 text-indigo-600 font-semibold text-sm flex items-center justify-center gap-2 transition-all">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            Add Manually (Multiple)
+          </button>
+        </div>
+
+        <form id="json-upload-form-cbt" class="hidden bg-white p-6 sm:p-8 rounded-3xl border border-gray-100 shadow-sm mb-6">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-gray-900">Bulk Upload CBT Questions via JSON</h3>
+          </div>
+          <div>
+            <label class="text-sm font-semibold text-gray-700 block mb-2">Paste or Upload JSON:</label>
+            <textarea id="questionsJSON-cbt" rows="7" class="w-full px-4 py-3 border border-gray-200 rounded-xl font-mono text-sm mb-3 focus:border-indigo-500 outline-none" placeholder='[{"question": "...", "options":[...], "answer":"A", ...}]'></textarea>
+          </div>
+          <div>
+            <label class="block text-sm font-semibold text-gray-700 mb-2">or Upload File</label>
+            <input type="file" accept="application/json" id="questionsFile-cbt" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-600 hover:file:bg-indigo-100 mb-4"/>
+          </div>
+          <button type="submit" class="bg-[#3b4ae4] hover:bg-indigo-700 text-white font-semibold py-3 px-8 rounded-xl shadow-sm text-sm">
+            Upload Questions
+          </button>
+          <div id="json-form-message-cbt" class="mt-3 text-sm font-medium"></div>
+          <details class="mt-4 text-xs">
+            <summary class="font-semibold cursor-pointer text-indigo-600">View JSON Format</summary>
+            <pre class="bg-gray-50 border border-gray-200 rounded-xl p-3 overflow-x-auto mt-2">
+[
+  {
+    "question": "&lt;p&gt;What is 2 + 2?&lt;/p&gt;",
+    "options": [
+      {"key":"A","text":"&lt;p&gt;3&lt;/p&gt;"},
+      {"key":"B","text":"&lt;p&gt;4&lt;/p&gt;"},
+      {"key":"C","text":"&lt;p&gt;2&lt;/p&gt;"},
+      {"key":"D","text":"&lt;p&gt;5&lt;/p&gt;"}
+    ],
+    "answer": "B",
+    "explanation": "&lt;p&gt;2 + 2 is 4&lt;/p&gt;",
+    "image": ""
+  }
+]
+            </pre>
+          </details>
+        </form>
+
+        <form id="multi-manual-cbt" class="hidden bg-white p-5 sm:p-7 rounded-3xl border border-indigo-100 shadow-sm mb-6">
+          <div class="flex items-center justify-between gap-3 mb-4"><div><h3 class="font-bold text-gray-900">Add multiple CBT questions</h3><p class="text-xs text-gray-500">Add as many questions as you need, then submit them together.</p></div><button type="button" onclick="addManualQuestion('cbt')" class="rounded-xl bg-indigo-50 text-indigo-700 px-3 py-2 text-xs font-bold">＋ Add question</button></div>
+          <div id="manual-question-list-cbt" class="space-y-4"></div>
+          <button type="submit" class="mt-5 w-full sm:w-auto rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-3 text-sm">Upload all CBT questions</button><p id="multi-message-cbt" class="mt-3 text-sm"></p>
+        </form>
+        <form id="manual-form-cbt" class="hidden bg-white p-6 sm:p-8 rounded-3xl border border-gray-100 shadow-sm mb-6">
+          <div class="flex items-center gap-3 mb-6">
+            <div class="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-gray-900">Add Single CBT Question</h3>
+          </div>
+
+          <div class="mb-5">
+            <label class="text-sm font-semibold text-gray-700 block mb-2">Question Text</label>
+            <div id="manual-q-editor-cbt"></div>
+          </div>
+
+          <div class="space-y-4 answer-opt-box mb-6">
+            <div>
+              <label class="text-sm font-semibold text-gray-700 block mb-1.5">Option A</label>
+              <div id="opt-A-editor-cbt"></div>
+            </div>
+            <div>
+              <label class="text-sm font-semibold text-gray-700 block mb-1.5">Option B</label>
+              <div id="opt-B-editor-cbt"></div>
+            </div>
+            <div>
+              <label class="text-sm font-semibold text-gray-700 block mb-1.5">Option C</label>
+              <div id="opt-C-editor-cbt"></div>
+            </div>
+            <div>
+              <label class="text-sm font-semibold text-gray-700 block mb-1.5">Option D</label>
+              <div id="opt-D-editor-cbt"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+            <div>
+              <label class="text-sm font-semibold text-gray-700 block mb-2">Correct Answer:</label>
+              <select id="manual-answer-cbt" class="w-full border border-gray-200 rounded-xl px-4 py-2.5 font-semibold text-sm outline-none focus:border-indigo-500">
+                <option value="A">Option A</option>
+                <option value="B">Option B</option>
+                <option value="C">Option C</option>
+                <option value="D">Option D</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mb-6">
+            <label class="text-sm font-semibold text-gray-700 block mb-2">Explanation (optional)</label>
+            <div id="manual-expl-editor-cbt"></div>
+          </div>
+
+          <button type="submit" class="w-full sm:w-auto bg-[#3b4ae4] hover:bg-indigo-700 text-white font-semibold py-3.5 px-8 rounded-xl shadow-sm transition-all text-sm">
+            Add Question
+          </button>
+          <div id="manual-form-message-cbt" class="mt-3 text-sm font-medium"></div>
+        </form>
+
+        <div id="management-section-cbt" class="mt-10">
+          <div class="mb-3 flex items-center justify-between">
+            <span class="font-bold text-lg text-blue-700">CBT Questions</span>
+            <button type="button" id="refresh-btn-cbt" onclick="fetchAndRenderQuestions()" class="py-1 px-4 rounded bg-blue-700 text-white hover:bg-blue-900 text-sm">Refresh</button>
+          </div>
+          <div class="w-full overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm border rounded-xl custom-table">
+              <thead>
+                <tr class="bg-blue-100 text-blue-900">
+                  <th class="p-2">#</th>
+                  <th class="p-2">Question</th>
+                  <th class="p-2">Answer</th>
+                  <th class="p-2">Options</th>
+                  <th class="p-2">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="questions-tbody-cbt"></tbody>
+            </table>
+          </div>
+          <div id="no-questions-msg-cbt" class="text-gray-500 mt-2 text-center"></div>
+        </div>
+      </div>
+
+      <div id="theory-tab" class="tab-content">
+        <div class="grid grid-cols-2 gap-3 mb-6">
+          <button id="switch-to-json-theory" type="button" class="py-3 px-4 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-sm flex items-center justify-center gap-2 transition-all">
+            <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            Upload JSON (Bulk)
+          </button>
+          <button id="switch-to-manual-theory" type="button" class="py-3 px-4 rounded-xl border border-indigo-200 bg-indigo-50/50 text-indigo-600 font-semibold text-sm flex items-center justify-center gap-2 transition-all">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            Add Manually (Multiple)
+          </button>
+        </div>
+
+        <form id="json-upload-form-theory" class="hidden bg-white p-6 sm:p-8 rounded-3xl border border-gray-100 shadow-sm mb-6">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-gray-900">Bulk Upload Theory Questions via JSON</h3>
+          </div>
+          <div>
+            <label class="text-sm font-semibold text-gray-700 block mb-2">Paste or Upload JSON:</label>
+            <textarea id="questionsJSON-theory" rows="7" class="w-full px-4 py-3 border border-gray-200 rounded-xl font-mono text-sm mb-3 focus:border-indigo-500 outline-none" placeholder='[{"questionNumber": 1, "question": "...", "maxMarks": 10, "rubric": {...}, ...}]'></textarea>
+          </div>
+          <div>
+            <label class="block text-sm font-semibold text-gray-700 mb-2">or Upload File</label>
+            <input type="file" accept="application/json" id="questionsFile-theory" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-600 hover:file:bg-indigo-100 mb-4"/>
+          </div>
+          <button type="submit" class="bg-[#3b4ae4] hover:bg-indigo-700 text-white font-semibold py-3 px-8 rounded-xl shadow-sm text-sm">
+            Upload Questions
+          </button>
+          <div id="json-form-message-theory" class="mt-3 text-sm font-medium"></div>
+          <details class="mt-4 text-xs">
+            <summary class="font-semibold cursor-pointer text-indigo-600">View JSON Format</summary>
+            <pre class="bg-gray-50 border border-gray-200 rounded-xl p-3 overflow-x-auto mt-2">
+[
+  {
+    "questionNumber": 1,
+    "question": "&lt;p&gt;Explain the law of conservation of energy&lt;/p&gt;",
+    "maxMarks": 10,
+    "expectedLength": "medium",
+    "sampleAnswer": "&lt;p&gt;Energy cannot be created or destroyed...&lt;/p&gt;",
+    "rubric": {
+      "scoreBuckets": [
+        {
+          "score": 10,
+          "description": "Full Answer",
+          "matchThreshold": 1,
+          "keywords": ["energy", "conserved", "transformation", "closed system"]
+        },
+        {
+          "score": 7,
+          "description": "Partial Answer",
+          "matchThreshold": 1,
+          "keywords": ["energy", "cannot be created"]
+        }
+      ]
+    }
+  }
+]
+            </pre>
+          </details>
+        </form>
+
+        <form id="multi-manual-theory" class="hidden bg-white p-5 sm:p-7 rounded-3xl border border-indigo-100 shadow-sm mb-6">
+          <div class="flex items-center justify-between gap-3 mb-4"><div><h3 class="font-bold text-gray-900">Add multiple THEORY questions</h3><p class="text-xs text-gray-500">Add as many questions as you need, then submit them together.</p></div><button type="button" onclick="addManualQuestion('theory')" class="rounded-xl bg-indigo-50 text-indigo-700 px-3 py-2 text-xs font-bold">＋ Add question</button></div>
+          <div id="manual-question-list-theory" class="space-y-4"></div>
+          <button type="submit" class="mt-5 w-full sm:w-auto rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-3 text-sm">Upload all THEORY questions</button><p id="multi-message-theory" class="mt-3 text-sm"></p>
+        </form>
+        <form id="manual-form-theory" class="hidden bg-white p-6 sm:p-8 rounded-3xl border border-gray-100 shadow-sm mb-6">
+          <div class="flex items-center gap-3 mb-6">
+            <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 01 2-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-gray-900">Add Single Theory Question</h3>
+          </div>
+         
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
+            <div>
+              <label class="text-sm font-semibold text-gray-700 block mb-2">Question Number</label>
+              <input type="number" id="theory-q-number" min="1" value="1" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm outline-none focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="text-sm font-semibold text-gray-700 block mb-2">Max Marks</label>
+              <input type="number" id="theory-max-marks" value="10" min="1" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm outline-none focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="text-sm font-semibold text-gray-700 block mb-2">Expected Length</label>
+              <select id="theory-length" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm outline-none focus:border-indigo-500">
+                <option value="short">Short (1-2 para)</option>
+                <option value="medium" selected>Medium (2-3 para)</option>
+                <option value="long">Long (Detailed)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mb-5">
+            <label class="text-sm font-semibold text-gray-700 block mb-2">Question Text</label>
+            <div id="theory-q-editor"></div>
+          </div>
+
+          <div class="mb-5">
+            <label class="text-sm font-semibold text-gray-700 block mb-2">Sample Answer (for reference)</label>
+            <div id="theory-sample-editor"></div>
+          </div>
+
+          <div class="mb-6 bg-gray-50/80 p-5 rounded-2xl border border-gray-200">
+            <h4 class="font-bold text-base text-gray-900 mb-3">Grading Rubric (Keyword-Based)</h4>
+            <div id="rubric-buckets" class="space-y-3 mb-4"></div>
+            <button type="button" id="add-rubric-btn" class="px-4 py-2 bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 rounded-xl font-semibold text-xs shadow-sm transition-all">
+              + Add Rubric Level
+            </button>
+          </div>
+
+          <button type="submit" class="w-full sm:w-auto bg-[#3b4ae4] hover:bg-indigo-700 text-white font-semibold py-3.5 px-8 rounded-xl shadow-sm transition-all text-sm">
+            Add Theory Question
+          </button>
+          <div id="theory-form-message" class="mt-3 text-sm font-medium"></div>
+        </form>
+
+        <div id="management-section-theory" class="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm mt-6">
+          <div class="mb-4 flex items-center justify-between">
+            <span class="font-bold text-lg text-gray-900">Theory Questions</span>
+            <button type="button" id="refresh-btn-theory" onclick="fetchAndRenderQuestions()" class="py-2 px-4 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 font-semibold text-xs transition-all">Refresh</button>
+          </div>
+          <div class="w-full overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm border border-gray-200 rounded-xl custom-table overflow-hidden">
+              <thead>
+                <tr class="bg-gray-50 text-gray-700 text-left border-b border-gray-200 font-semibold">
+                  <th class="p-3">#</th>
+                  <th class="p-3">Question</th>
+                  <th class="p-3">Max Marks</th>
+                  <th class="p-3">Rubric Levels</th>
+                  <th class="p-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="questions-tbody-theory" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+          <div id="no-questions-msg-theory" class="text-gray-400 mt-4 text-center text-sm"></div>
+        </div>
+      </div>
+
+    </div>
+
+    <div id="questions-view" class="hidden space-y-6">
+      <div class="bg-white border border-gray-100 rounded-3xl p-6 sm:p-8 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <div>
+            <h2 class="text-xl font-bold text-gray-900">My Exam Sets & Questions</h2>
+            <p class="text-xs sm:text-sm text-gray-500">View and manage all exam sets and questions created under your account.</p>
+          </div>
+          <button type="button" id="refresh-my-questions-btn" onclick="loadUserExamSetsAndQuestions()" class="py-2.5 px-5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold text-xs transition-all flex items-center gap-2 self-start sm:self-auto shadow-sm">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            Refresh Repository
+          </button>
+        </div>
+
+        <div id="user-examsets-empty" class="text-center py-8 text-gray-400 text-sm hidden">No exam sets found. Create your first exam set in the Dashboard tab!</div>
+        <div id="user-examsets-container" class="space-y-6"></div>
+      </div>
+    </div>
+
+    <div id="edit-modal-root-cbt"></div>
+    <div id="edit-modal-root-theory"></div>
+  </main>
+
+  <nav aria-label="Bottom Navigation"
+       class="fixed bottom-0 left-0 right-0 z-50 bg-white border-t border-gray-100 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]">
+
+    <div class="max-w-lg mx-auto h-[72px] px-3 flex items-center justify-between">
+
+      <a href="/NextWeb/earning.html"
+   id="nav-dashboard"
+   aria-current="page"
+   class="nav-item active flex-1 flex flex-col items-center justify-center gap-1 text-indigo-600 transition-all duration-200 active:scale-95">
+
+  <div class="w-10 h-8 rounded-xl bg-indigo-50 flex items-center justify-center">
+    <svg class="w-[19px] h-[19px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h4v-6h4v6h4a1 1 0 001-1V10"/>
+    </svg>
+  </div>
+
+  <span class="text-[10px] font-semibold">Earnings</span>
+</a>
+
+
+      <a href="javascript:void(0)"
+         id="nav-questions"
+         onclick="switchMainView('questions')"
+         aria-label="Question Sets"
+         class="nav-item flex-1 flex flex-col items-center justify-center gap-1 text-gray-400 transition-all duration-200 hover:text-indigo-600 active:scale-95">
+
+        <div class="w-10 h-8 rounded-xl flex items-center justify-center">
+          <svg class="w-[19px] h-[19px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  d="M6 3h9l3 3v15H6a2 2 0 01-2-2V5a2 2 0 012-2z"/>
+            <path stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  d="M9 9h6M9 13h6M9 17h4"/>
+          </svg>
+        </div>
+
+        <span class="text-[10px] font-medium">Questions</span>
+      </a>
+
+      <a href="javascript:void(0)"
+         id="nav-upload"
+         onclick="switchMainView('dashboard'); scrollToUpload();"
+         aria-label="Upload Questions"
+         class="nav-item flex-1 flex flex-col items-center justify-center gap-1 text-gray-400 transition-all duration-200 active:scale-95">
+
+        <div class="w-11 h-11 -mt-5 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-[0_6px_16px_rgba(79,70,229,0.28)] ring-[5px] ring-white">
+
+          <svg class="w-[20px] h-[20px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M12 16V4m0 0L8 8m4-4l4 4M5 14v4a2 2 0 002 2h10a2 2 0 002-2v-4"/>
+          </svg>
+
+        </div>
+
+        <span class="text-[10px] font-semibold text-gray-600 -mt-0.5">Upload</span>
+      </a>
+
+      <a href="javascript:void(0)" id="nav-links" onclick="showLinksSection()" aria-label="Exam Links" class="nav-item flex-1 flex flex-col items-center justify-center gap-1 text-gray-400"><div class="w-10 h-8 rounded-xl flex items-center justify-center">↗</div><span class="text-[10px] font-medium">Links</span></a>
+      <a href="javascript:void(0)"
+   id="nav-results"
+   onclick="switchMainView('dashboard'); openResultsPanel();"
+   aria-label="Results"
+   class="nav-item flex-1 flex flex-col items-center justify-center gap-1 text-gray-400 transition-all duration-200 hover:text-indigo-600 active:scale-95">
+
+  <div class="w-10 h-8 rounded-xl flex items-center justify-center">
+    <svg class="w-[19px] h-[19px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.8"
+            d="M5 19V9m5 10V5m5 14v-7m5 7V3"/>
+    </svg>
+  </div>
+
+  <span class="text-[10px] font-medium">Results</span>
+      </a>
+
+<a href="/NextWeb/view-pro.html"
+   id="nav-profile"
+   aria-label="Profile"
+   class="nav-item flex-1 flex flex-col items-center justify-center gap-1 text-gray-400 transition-all duration-200 hover:text-indigo-600 active:scale-95">
+
+  <div class="w-10 h-8 rounded-xl flex items-center justify-center">
+    <svg class="w-[19px] h-[19px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.8"
+            d="M20 21a8 8 0 00-16 0M12 13a4 4 0 100-8 4 4 0 000 8z"/>
+    </svg>
+  </div>
+
+  <span class="text-[10px] font-medium">Profile</span>
+</a>
+
+
+    </div>
+  </nav>
+  <!-- Results Section: hidden by default -->
+<div id="results-section" class="hidden bg-white border border-gray-100 rounded-3xl p-6 sm:p-8 shadow-sm mb-6">
+  <div class="flex items-start justify-between mb-4">
+    <div>
+      <h2 class="text-lg font-bold text-gray-900">Results</h2>
+      <p class="text-xs text-gray-500">Summary of attempts for your exam sets (click "View Attempts" for details).</p>
+    </div>
+    <div class="flex gap-2 items-center">
+      <button id="refresh-results-btn" type="button" class="py-1 px-3 bg-indigo-600 text-white rounded-xl text-xs font-semibold" title="Refresh results">
+        Refresh
+      </button>
+    </div>
+  </div>
+
+  <div id="results-container" class="space-y-4">
+    <div id="results-skeleton" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div class="p-4 border rounded-xl animate-pulse bg-gray-50"></div>
+      <div class="p-4 border rounded-xl animate-pulse bg-gray-50"></div>
+    </div>
+  </div>
+</div>
+
+<section id="links-section" class="hidden bg-white border border-gray-100 rounded-3xl p-6 sm:p-8 shadow-sm mb-6"><h2 class="text-lg font-bold text-gray-900">Your exam links</h2><p class="text-xs text-gray-500 mt-1 mb-4">Share these links with students so they can access your exam sets.</p><div id="exam-links-container" class="space-y-3"></div></section>
+<!-- Modal root for showing attempts list -->
+<div id="results-modal-root"></div>
+<script>
+const API_BASE = "https://examguide.onrender.com";
+let currentExamSetId = null;
+let examSetData = null;
+let lastAccessCode = "";
+let currentTab = "cbt";
+let rubricBucketCounter = 0;
+let setObserver = null;
+
+/* ==========================================================================
+   SKELETON BUILDERS
+   ========================================================================== */
+function renderTableSkeleton(cols = 5, rows = 3) {
+  let html = '';
+  for (let i = 0; i < rows; i++) {
+    html += `<tr class="animate-pulse">`;
+    for (let j = 0; j < cols; j++) {
+      html += `<td class="p-3 border"><div class="h-4 bg-gray-200 rounded w-full"></div></td>`;
+    }
+    html += `</tr>`;
+  }
+  return html;
+}
+
+function renderCardSkeletons(count = 3) {
+  let html = '';
+  for (let i = 0; i < count; i++) {
+    html += `
+      <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm space-y-4 animate-pulse">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
+          <div class="space-y-2 flex-1">
+            <div class="flex items-center gap-2">
+              <div class="h-6 w-20 bg-gray-200 rounded-md"></div>
+              <div class="h-6 w-32 bg-gray-200 rounded-md"></div>
+              <div class="h-5 w-12 bg-gray-200 rounded"></div>
+            </div>
+            <div class="h-4 w-48 bg-gray-200 rounded"></div>
+            <div class="flex gap-2 pt-1">
+              <div class="h-4 w-12 bg-gray-200 rounded-md"></div>
+              <div class="h-4 w-16 bg-gray-200 rounded-md"></div>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <div class="h-8 w-24 bg-gray-200 rounded-xl"></div>
+            <div class="h-8 w-28 bg-gray-200 rounded-xl"></div>
+            <div class="h-8 w-20 bg-gray-200 rounded-xl"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  return html;
+}
+
+/* ==========================================================================
+   AUTHENTICATION & API HELPERS
+   ========================================================================== */
+function authHeaders(json = false) {
+  const token = localStorage.getItem("token");
+  const headers = {};
+  if (json) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+async function fetchCurrentUser() {
+  try {
+    const avatarEl = document.getElementById('user-avatar');
+    const nameEl = document.getElementById('user-fullname');
+    const roleEl = document.getElementById('user-role');
+
+    const opts = { method: 'GET', headers: authHeaders(), credentials: 'include' };
+
+    let res = await fetch(`${API_BASE}/api/auth/me`, opts);
+    if (!res.ok) {
+      res = await fetch(`${API_BASE}/api/users/me`, opts);
+    }
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    const user = data.user || data;
+
+    if (!user) return null;
+
+    const fullname = user.fullname || user.fullName || user.name || user.username || 'User';
+    const profilePic = user.profilePic || user.profilePicture || user.avatar || '';
+    const role = user.role || (user.roles ? user.roles[0] : '');
+
+    if (nameEl) nameEl.textContent = fullname;
+    if (avatarEl && profilePic) avatarEl.src = profilePic;
+    if (roleEl) roleEl.textContent = role ? (String(role).charAt(0).toUpperCase() + String(role).slice(1)) : '';
+
+    window.currentUser = user;
+    return user;
+  } catch (err) {
+    console.warn('Failed to fetch current user:', err);
+    return null;
+  }
+}
+
+async function fetchMyExamSets() {
+  try {
+    const res = await fetch(`${API_BASE}/api/exam-set/mine`, {
+      headers: authHeaders(),
+      credentials: "include"
+    });
+    if (!res.ok) {
+      throw new Error("Failed to fetch your exam sets");
+    }
+    const sets = await res.json();
+    window.myExamSets = Array.isArray(sets) ? sets : [];
+    return window.myExamSets;
+  } catch (err) {
+    console.error("Failed to fetch owned exam sets:", err);
+    window.myExamSets = [];
+    return [];
+  }
+}
+
+/* ==========================================================================
+   NAVIGATION & UI SWITCHING
+   ========================================================================== */
+function openResultsPanel() {
+  setDesktopNavActive('results');
+  try {
+    const resultsSection = document.getElementById('results-section');
+    if (!resultsSection) return;
+
+    // Show dashboard (if not already visible) and then the results panel
+    resultsSection.classList.remove('hidden');
+
+    if (typeof loadAndRenderResults === 'function') {
+      loadAndRenderResults();
+    } else {
+      console.warn('loadAndRenderResults() not found; ensure the results rendering code is present.');
+    }
+
+    // scroll into view so user immediately sees it
+    resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    console.error('openResultsPanel error:', err);
+  }
+}
+
+function closeResultsPanel() {
+  const resultsSection = document.getElementById('results-section');
+  if (resultsSection) resultsSection.classList.add('hidden');
+}
+
+function setDesktopNavActive(activeName) {
+  const map = { dashboard: 'desk-nav-upload', questions: 'desk-nav-questions', upload: 'desk-nav-upload', results: 'desk-nav-results' };
+  document.querySelectorAll('#eh-desktop-sidebar .eh-nav-link').forEach(link => link.classList.remove('active'));
+  const active = document.getElementById(map[activeName] || map.dashboard);
+  if (active) active.classList.add('active');
+}
+
+function switchMainView(viewName) {
+  setDesktopNavActive(viewName === 'questions' ? 'questions' : 'upload');
+  // hide results whenever main view switches, it will be re-opened only by openResultsPanel
+  const resultsSection = document.getElementById('results-section');
+  if (resultsSection) resultsSection.classList.add('hidden');
+
+  const dashView = document.getElementById('dashboard-view');
+  const questView = document.getElementById('questions-view');
+
+  const navDash = document.getElementById('nav-dashboard');
+  const navQuest = document.getElementById('nav-questions');
+
+  if (viewName === 'questions') {
+    dashView.classList.add('hidden');
+    questView.classList.remove('hidden');
+
+    if (navDash) {
+      navDash.classList.remove('text-indigo-600');
+      navDash.classList.add('text-gray-400');
+      const iconDiv = navDash.querySelector('div');
+      if (iconDiv) iconDiv.classList.remove('bg-indigo-50');
+    }
+    if (navQuest) {
+      navQuest.classList.add('text-indigo-600');
+      navQuest.classList.remove('text-gray-400');
+      const iconDiv = navQuest.querySelector('div');
+      if (iconDiv) iconDiv.classList.add('bg-indigo-50');
+    }
+
+    loadUserExamSetsAndQuestions();
+  } else {
+    questView.classList.add('hidden');
+    dashView.classList.remove('hidden');
+
+    if (navQuest) {
+      navQuest.classList.remove('text-indigo-600');
+      navQuest.classList.add('text-gray-400');
+      const iconDiv = navQuest.querySelector('div');
+      if (iconDiv) iconDiv.classList.remove('bg-indigo-50');
+    }
+    if (navDash) {
+      navDash.classList.add('text-indigo-600');
+      navDash.classList.remove('text-gray-400');
+      const iconDiv = navDash.querySelector('div');
+      if (iconDiv) iconDiv.classList.add('bg-indigo-50');
+    }
+  }
+}
+
+function scrollToUpload() {
+  setDesktopNavActive('upload');
+  const el = document.getElementById('examset-form');
+  if (el) el.scrollIntoView({ behavior: 'smooth' });
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active', 'inactive'));
+  
+  document.getElementById(tab + '-tab').classList.add('active');
+  document.getElementById('tab-' + tab).classList.add('active');
+  document.getElementById('tab-' + tab).classList.remove('inactive');
+  
+  document.querySelectorAll('.tab-btn').forEach(el => {
+    if (!el.classList.contains('active')) el.classList.add('inactive');
+  });
+
+  document.getElementById('management-section-cbt').style.display = tab === 'cbt' ? 'block' : 'none';
+  document.getElementById('management-section-theory').style.display = tab === 'theory' ? 'block' : 'none';
+}
+
+/* ==========================================================================
+   RESULTS UI & ATTEMPT TRACKING
+   ========================================================================== */
+async function loadAndRenderResults() {
+  const container = document.getElementById('results-container');
+  const skeleton = document.getElementById('results-skeleton');
+  if (!container) return;
+
+  // show skeleton
+  container.innerHTML = '';
+  if (skeleton) container.appendChild(skeleton);
+
+  try {
+    // Ensure we have the latest exam sets
+    const examSets = window.myExamSets && window.myExamSets.length ? window.myExamSets : await fetchMyExamSets();
+    if (!examSets || examSets.length === 0) {
+      container.innerHTML = `<div class="text-gray-500 text-sm">You haven't created any exam sets yet.</div>`;
+      return;
+    }
+
+    container.innerHTML = '';
+
+    // Render a card for each exam set
+    for (const set of examSets) {
+      // Attempt to read lightweight summary from exam set first
+      let stats = null;
+
+      if (set.attemptSummary && typeof set.attemptSummary === 'object') {
+        stats = {
+          totalAttempts: set.attemptSummary.attempts || 0,
+          averageScore: typeof set.attemptSummary.averageScore === 'number' ? set.attemptSummary.averageScore : null,
+          bestScore: typeof set.attemptSummary.bestScore === 'number' ? set.attemptSummary.bestScore : null,
+          worstScore: typeof set.attemptSummary.worstScore === 'number' ? set.attemptSummary.worstScore : null,
+          totalTimeSpent: set.attemptSummary.totalTimeSpent || 0,
+          lastAttemptAt: set.attemptSummary.lastAttemptAt || null
+        };
+      }
+
+      // If no attemptSummary available, fall back to fetching exam-report summary from API
+      if (!stats) {
+        try {
+          const res = await fetch(`${API_BASE}/api/exam-reports/exam-set/${encodeURIComponent(set._id)}`, {
+            headers: authHeaders(),
+            credentials: 'include'
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const s = data.stats || {};
+            stats = {
+              totalAttempts: s.totalAttempts || 0,
+              averageScore: typeof s.averageScore === 'number' ? s.averageScore : (s.averageScore ? Number(s.averageScore) : null),
+              bestScore: s.bestScore || null,
+              worstScore: s.worstScore || null,
+              totalTimeSpent: s.totalTimeSpent || 0,
+              lastAttemptAt: (data.reports && data.reports.length > 0) ? data.reports[0].createdAt : null
+            };
+          }
+        } catch (err) {
+          console.warn('Could not fetch reports for set', set._id, err);
+        }
+      }
+
+      container.insertAdjacentHTML('beforeend', renderResultsCard(set, stats));
+    }
+  } catch (err) {
+    console.error('Failed to load results:', err);
+    container.innerHTML = `<div class="text-red-600 text-sm">Failed to load results: ${err.message}</div>`;
+  }
+}
+
+function renderResultsCard(set, stats) {
+  const attemptsText = stats && typeof stats.totalAttempts === 'number' ? stats.totalAttempts : '—';
+  const avg = stats && (stats.averageScore !== null && stats.averageScore !== undefined) ? `${stats.averageScore}%` : '—';
+  const best = stats && (stats.bestScore !== null && stats.bestScore !== undefined) ? `${stats.bestScore}%` : '—';
+  const worst = stats && (stats.worstScore !== null && stats.worstScore !== undefined) ? `${stats.worstScore}%` : '—';
+  const last = stats && stats.lastAttemptAt ? formatDateTime(stats.lastAttemptAt) : '—';
+
+  // Basic card with actions
+  return `
+    <div class="p-4 border rounded-2xl flex items-start justify-between gap-4 bg-white shadow-sm">
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-2 mb-1">
+          <span class="bg-indigo-100 text-indigo-700 font-bold text-xs px-2.5 py-1 rounded-md">${escapeHtml(set.accessCode || '')}</span>
+          <h3 class="text-sm font-semibold text-gray-800 truncate">${escapeHtml(set.subject || '')} — ${escapeHtml(set.title || 'Untitled')}</h3>
+        </div>
+        <div class="text-xs text-gray-600 mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div><span class="font-medium text-gray-800">${attemptsText}</span><div class="text-gray-400">Attempts</div></div>
+          <div><span class="font-medium text-gray-800">${avg}</span><div class="text-gray-400">Avg</div></div>
+          <div><span class="font-medium text-gray-800">${best}</span><div class="text-gray-400">Best</div></div>
+          <div><span class="font-medium text-gray-800">${worst}</span><div class="text-gray-400">Worst</div></div>
+        </div>
+        ${set.examCategory ? `<div class="text-[11px] font-semibold text-indigo-700 mt-2">${escapeHtml([set.examCategory, set.studyLevel, set.academicLevel ? `${set.academicLevel} Level` : ''].filter(Boolean).join(' · '))}</div>` : ''}
+        <div class="text-xs text-gray-400 mt-2">Last attempt: ${last}</div>
+      </div>
+
+      <div class="flex flex-col gap-2 items-end">
+        <button type="button" onclick="openExamSetAttemptsModal('${set._id}')" class="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 transition-all">View Attempts</button>
+        <button type="button" onclick="selectAndLoadExamSet('${set._id}', '${set.accessCode}', \`${(set.subject||'').replace(/`/g, '\\`')}\`, \`${(set.title||'').replace(/`/g, '\\`')}\`)" class="px-4 py-2 border rounded-xl text-xs hover:bg-gray-50 transition-all">Edit Set</button>
+      </div>
+    </div>
+  `;
+}
+
+/* Modal: show attempts list for an exam set */
+async function openExamSetAttemptsModal(setId) {
+  const root = document.getElementById('results-modal-root');
+  if (!root) return;
+
+  // initial modal content
+  root.innerHTML = `
+    <div class="edit-modal-bg" id="results-modal">
+      <div class="edit-modal-panel max-w-4xl w-full">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-lg font-bold">Attempts</h3>
+          <div class="flex items-center gap-2">
+            <button id="close-results-modal" class="px-3 py-1 rounded bg-gray-100 text-gray-700 hover:bg-gray-200">Close</button>
+          </div>
+        </div>
+        <div id="results-modal-body" class="space-y-3">
+          <div class="text-sm text-gray-500">Loading attempts…</div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const closeBtn = document.getElementById('close-results-modal');
+  closeBtn?.addEventListener('click', () => { root.innerHTML = ''; });
+
+  // fetch attempts for the exam set using creator-only endpoint
+  try {
+    const res = await fetch(`${API_BASE}/api/exam-reports/exam-set/${encodeURIComponent(setId)}?limit=50`, {
+      headers: authHeaders(),
+      credentials: 'include'
+    });
+
+    if (!res.ok) {
+      // if not allowed or endpoint missing, show friendly error
+      const errText = await res.text().catch(() => res.statusText);
+      document.getElementById('results-modal-body').innerHTML = `<div class="text-red-600 text-sm">Failed to fetch attempts: ${res.status} ${escapeHtml(errText)}</div>`;
+      return;
+    }
+
+    const data = await res.json();
+    const reports = Array.isArray(data.reports) ? data.reports : [];
+    const stats = data.stats || {};
+
+    if (reports.length === 0) {
+      document.getElementById('results-modal-body').innerHTML = `<div class="text-gray-500 text-sm">No attempts found for this exam set.</div>`;
+      return;
+    }
+
+    // render table of attempts
+    const rows = reports.map((r, idx) => {
+      const student = (r.userId && (r.userId.fullname || r.userId.fullName || r.userId.username || r.userId.email)) || 'Student';
+      const pct = (r.percentage !== undefined && r.percentage !== null) ? `${r.percentage}%` : '—';
+      const timeSpent = r.timeSpent ? formatDuration(r.timeSpent) : '—';
+      const status = r.status || 'submitted';
+      const createdAt = r.createdAt ? formatDateTime(r.createdAt) : (r.startTime ? formatDateTime(r.startTime) : '—');
+
+      return `
+        <tr class="border-b">
+          <td class="p-2 text-xs">${idx + 1}</td>
+          <td class="p-2 text-xs font-medium">${escapeHtml(student)}</td>
+          <td class="p-2 text-xs">${escapeHtml(r.attemptId || r._id || '')}</td>
+          <td class="p-2 text-xs text-center">${pct}</td>
+          <td class="p-2 text-xs text-center">${timeSpent}</td>
+          <td class="p-2 text-xs text-center">${escapeHtml(status)}</td>
+          <td class="p-2 text-xs text-right">${escapeHtml(createdAt)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    document.getElementById('results-modal-body').innerHTML = `
+      <div class="mb-3 text-sm text-gray-600">Summary — Attempts: <strong>${stats.totalAttempts ?? reports.length}</strong>, Average: <strong>${stats.averageScore ?? '—'}</strong></div>
+      <div class="w-full overflow-x-auto">
+        <table class="w-full text-xs border rounded-xl custom-table">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="p-2 text-left">#</th>
+              <th class="p-2 text-left">Student</th>
+              <th class="p-2 text-left">Attempt ID</th>
+              <th class="p-2 text-center">Pct</th>
+              <th class="p-2 text-center">Time</th>
+              <th class="p-2 text-center">Status</th>
+              <th class="p-2 text-right">When</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows}
+          </tbody>
+        </table>
+      </div>
+    `;
+  } catch (err) {
+    console.error('Failed to fetch attempts for set', setId, err);
+    document.getElementById('results-modal-body').innerHTML = `<div class="text-red-600 text-sm">Failed to fetch attempts: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+// Helpers
+function formatDuration(seconds) {
+  seconds = Number(seconds) || 0;
+  const s = seconds % 60;
+  const m = Math.floor((seconds % 3600) / 60);
+  const h = Math.floor(seconds / 3600);
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '—';
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString();
+  } catch (e) {
+    return iso;
+  }
+}
+
+function escapeHtml(str) {
+  if (!str && str !== 0) return '';
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+/* ==========================================================================
+   LAZY LOADING & EXAM SET REPOSITORY
+   ========================================================================== */
+function setupSetLazyObserver() {
+  if (setObserver) setObserver.disconnect();
+  setObserver = new IntersectionObserver((entries, observer) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        const setId = entry.target.getAttribute('data-set-id');
+        if (setId && !entry.target.dataset.loaded) {
+          entry.target.dataset.loaded = "true";
+          fetchAndRenderSetQuestions(setId);
+        }
+        observer.unobserve(entry.target);
+      }
+    });
+  }, { rootMargin: '100px 0px' });
+
+  document.querySelectorAll('.exam-set-card').forEach(card => {
+    setObserver.observe(card);
+  });
+}
+
+async function loadUserExamSetsAndQuestions() {
+  const container = document.getElementById('user-examsets-container');
+  const empty = document.getElementById('user-examsets-empty');
+
+  if (!container) return;
+  empty.classList.add('hidden');
+  container.innerHTML = renderCardSkeletons(3);
+
+  try {
+    const examSets = await fetchMyExamSets();
+
+    if (!examSets || examSets.length === 0) {
+      container.innerHTML = "";
+      empty.classList.remove('hidden');
+      return;
+    }
+
+    container.innerHTML = "";
+
+    for (const set of examSets) {
+      const setCard = document.createElement('div');
+      setCard.className = "exam-set-card bg-white border border-gray-200 rounded-2xl p-5 shadow-sm space-y-4 transition-all";
+      setCard.setAttribute('data-set-id', set._id);
+      
+      const allTags = Array.isArray(set.tags) ? set.tags : [];
+      const categoryTag = allTags.find(t => String(t).startsWith('exam-category:'));
+      const studyTag = allTags.find(t => String(t).startsWith('study-level:'));
+      const levelTag = allTags.find(t => String(t).startsWith('academic-level:'));
+      const categoryMap = { university:'University', polytechnic:'Polytechnic', college:'College', 'post-utme':'Post-UTME', waec:'WAEC', neco:'NECO', jamb:'JAMB' };
+      const categorySlug = categoryTag ? categoryTag.split(':').slice(1).join(':') : '';
+      const categoryLabel = set.examCategory || categoryMap[categorySlug] || '';
+      const studyLabel = set.studyLevel || (studyTag ? studyTag.split(':').pop().replace(/\\b\\w/g, c => c.toUpperCase()) : '');
+      const levelLabel = set.academicLevel || (levelTag ? levelTag.split(':').pop() : '');
+      const classificationLabel = [categoryLabel, studyLabel, levelLabel ? `${levelLabel} Level` : ''].filter(Boolean).join(' · ');
+      const tagsHtml = allTags.filter(t => !/^(exam-category|study-level|academic-level):/.test(String(t)))
+        .map(t => `<span class="keyword-tag">${escapeHtml(t)}</span>`).join('');
+      
+      setCard.innerHTML = `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap mb-1">
+              <span class="bg-indigo-100 text-indigo-700 font-bold text-xs px-2.5 py-1 rounded-md">${set.accessCode}</span>
+              <span class="font-bold text-gray-900 text-base">${set.subject}</span>
+              <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded font-medium uppercase">${set.examType || 'CBT'}</span>
+            </div>
+            <h3 class="text-sm font-semibold text-gray-700">${escapeHtml(set.title || 'Untitled Exam Set')}</h3>
+            ${classificationLabel ? `<div class="mt-2 inline-flex rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700">${escapeHtml(classificationLabel)}</div>` : ''}
+            <div class="mt-2 flex flex-wrap gap-1">${tagsHtml}</div>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button type="button" onclick="selectAndLoadExamSet('${set._id}', '${set.accessCode}', \`${(set.subject || '').replace(/`/g, '\\`')}\`, \`${(set.title || '').replace(/`/g, '\\`')}\`)" class="py-2 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-semibold text-xs rounded-xl transition-all flex items-center gap-1">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+              Select / Edit
+            </button>
+            <button type="button" onclick="toggleExamSetQuestions('${set._id}')" class="py-2 px-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold text-xs rounded-xl transition-all flex items-center gap-1">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+              View Questions (<span id="count-${set._id}">...</span>)
+            </button>
+            <button type="button" onclick="deleteExamSetFromList('${set._id}')" class="py-2 px-3 bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-xs rounded-xl transition-all flex items-center gap-1">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              Delete
+            </button>
+          </div>
+        </div>
+        <div id="questions-wrapper-${set._id}" class="hidden pt-2 space-y-4">
+          <div id="cbt-questions-${set._id}"></div>
+          <div id="theory-questions-${set._id}"></div>
+        </div>
+      `;
+      container.appendChild(setCard);
+    }
+    
+    setupSetLazyObserver();
+  } catch (err) {
+    container.innerHTML = `<div class="text-red-600 text-sm py-4">Failed to load exam sets: ${err.message}</div>`;
+  }
+}
+
+async function fetchAndRenderSetQuestions(setId) {
+  const cbtContainer = document.getElementById(`cbt-questions-${setId}`);
+  const theoryContainer = document.getElementById(`theory-questions-${setId}`);
+  const countSpan = document.getElementById(`count-${setId}`);
+
+  if (cbtContainer) cbtContainer.innerHTML = `<div class="p-3 space-y-2"><div class="h-4 bg-gray-200 rounded animate-pulse w-1/4 mb-2"></div><div class="h-10 bg-gray-100 rounded animate-pulse w-full"></div></div>`;
+  if (theoryContainer) theoryContainer.innerHTML = `<div class="p-3 space-y-2"><div class="h-4 bg-gray-200 rounded animate-pulse w-1/4 mb-2"></div><div class="h-10 bg-gray-100 rounded animate-pulse w-full"></div></div>`;
+
+  let totalQuestions = 0;
+
+  try {
+    const [cbtRes, theoryRes] = await Promise.all([
+      fetch(`${API_BASE}/api/cbt-questions?examSet=${encodeURIComponent(setId)}`, { headers: authHeaders() }),
+      fetch(`${API_BASE}/api/theory-questions?examSet=${encodeURIComponent(setId)}`, { headers: authHeaders() })
+    ]);
+
+    const cbtQs = cbtRes.ok ? await cbtRes.json() : [];
+    const theoryQs = theoryRes.ok ? await theoryRes.json() : [];
+
+    const cbtList = Array.isArray(cbtQs) ? cbtQs : [];
+    const theoryList = Array.isArray(theoryQs) ? theoryQs : [];
+
+    totalQuestions = cbtList.length + theoryList.length;
+    if (countSpan) countSpan.textContent = totalQuestions;
+
+    if (cbtList.length > 0) {
+      let html = `
+        <div class="mb-3">
+          <h4 class="font-bold text-xs uppercase tracking-wider text-indigo-700 mb-2">CBT Questions (${cbtList.length})</h4>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs border border-gray-200 rounded-xl custom-table">
+              <thead>
+                <tr class="bg-indigo-50 text-indigo-900 text-left">
+                  <th class="p-2 border">#</th>
+                  <th class="p-2 border">Question</th>
+                  <th class="p-2 border">Ans</th>
+                  <th class="p-2 border">Options</th>
+                  <th class="p-2 border">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100">
+      `;
+      cbtList.forEach((q, idx) => {
+        html += `
+          <tr>
+            <td class="p-2 border font-semibold">${idx + 1}</td>
+            <td class="p-2 border truncate-cell"><a href="javascript:void(0)" class="text-indigo-600 underline" onclick="showFullHtmlModal(\`${(q.question || '').replace(/`/g, '\\`')}\`)">${stripHtml(q.question).substring(0, 45)}..</a></td>
+            <td class="p-2 border font-bold text-center">${q.answer}</td>
+            <td class="p-2 border truncate-cell text-gray-500">${(q.options || []).map(o => o.key).join(", ")}</td>
+            <td class="p-2 border">
+              <div class="flex items-center gap-1">
+                <button type="button" class="bg-yellow-400 hover:bg-yellow-500 text-gray-900 px-2.5 py-1 rounded font-semibold text-xs" onclick="showEditModalCBT('${q._id}')">Edit</button>
+                <button type="button" class="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded font-semibold text-xs" onclick="handleDeleteCBTInList('${q._id}', '${setId}')">Delete</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      });
+      html += `</tbody></table></div></div>`;
+      if (cbtContainer) cbtContainer.innerHTML = html;
+    } else {
+      if (cbtContainer) cbtContainer.innerHTML = "";
+    }
+
+    if (theoryList.length > 0) {
+      let html = `
+        <div class="mb-3">
+          <h4 class="font-bold text-xs uppercase tracking-wider text-emerald-700 mb-2">Theory Questions (${theoryList.length})</h4>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs border border-gray-200 rounded-xl custom-table">
+              <thead>
+                <tr class="bg-emerald-50 text-emerald-900 text-left">
+                  <th class="p-2 border">#</th>
+                  <th class="p-2 border">Question</th>
+                  <th class="p-2 border text-center">Marks</th>
+                  <th class="p-2 border text-center">Rubric</th>
+                  <th class="p-2 border">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100">
+      `;
+      theoryList.forEach((q) => {
+        const rubricCount = (q.rubric?.scoreBuckets || []).length;
+        html += `
+          <tr>
+            <td class="p-2 border font-semibold">Q${q.questionNumber}</td>
+            <td class="p-2 border truncate-cell"><a href="javascript:void(0)" class="text-emerald-600 underline" onclick="showFullHtmlModal(\`${(q.question || '').replace(/`/g, '\\`')}\`)">${stripHtml(q.question).substring(0, 45)}..</a></td>
+            <td class="p-2 border text-center font-bold">${q.maxMarks}</td>
+            <td class="p-2 border text-center">${rubricCount} level${rubricCount !== 1 ? 's' : ''}</td>
+            <td class="p-2 border">
+              <div class="flex items-center gap-1">
+                <button type="button" class="bg-yellow-400 hover:bg-yellow-500 text-gray-900 px-2.5 py-1 rounded font-semibold text-xs" onclick="showEditModalTheory('${q._id}')">Edit</button>
+                <button type="button" class="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded font-semibold text-xs" onclick="handleDeleteTheoryInList('${q._id}', '${setId}')">Delete</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      });
+      html += `</tbody></table></div></div>`;
+      if (theoryContainer) theoryContainer.innerHTML = html;
+    } else {
+      if (theoryContainer) theoryContainer.innerHTML = "";
+    }
+
+    if (totalQuestions === 0) {
+      if (cbtContainer) cbtContainer.innerHTML = `<div class="text-xs text-gray-400 py-2">No questions added to this exam set yet.</div>`;
+    }
+
+  } catch (err) {
+    if (cbtContainer) cbtContainer.innerHTML = `<div class="text-xs text-red-500 py-2">Failed to load questions.</div>`;
+  }
+}
+
+function toggleExamSetQuestions(setId) {
+  const el = document.getElementById(`questions-wrapper-${setId}`);
+  if (el) {
+    el.classList.toggle('hidden');
+    if (!el.classList.contains('hidden')) {
+      fetchAndRenderSetQuestions(setId);
+    }
+  }
+}
+
+function selectAndLoadExamSet(setId, accessCode, subject, title) {
+  currentExamSetId = setId;
+  lastAccessCode = accessCode;
+  document.getElementById('accessCode').value = accessCode;
+  document.getElementById('subject').value = subject;
+  document.getElementById('title').value = title || "";
+  const selectedSet = (window.myExamSets || []).find(set => String(set._id) === String(setId));
+  restoreExamClassification(selectedSet || {});
+  document.getElementById('selected-examset').textContent = `✓ ${subject} (${accessCode})`;
+  switchMainView('dashboard');
+  fetchAndRenderQuestions();
+}
+
+async function deleteExamSetFromList(setId) {
+  if (!confirm("⚠️ Delete this Exam Set and ALL its questions? Cannot undo!")) return;
+  try {
+    const resp = await fetch(`${API_BASE}/api/exam-set/${setId}`, {
+      method: "DELETE",
+      headers: authHeaders()
+    });
+    if (resp.ok) {
+      if (currentExamSetId === setId) {
+        currentExamSetId = null;
+        lastAccessCode = "";
+        document.getElementById('selected-examset').textContent = "";
+      }
+      loadUserExamSetsAndQuestions();
+    } else {
+      alert("❌ Failed to delete exam set.");
+    }
+  } catch (e) {
+    alert("❌ Network error: " + e.message);
+  }
+}
+
+async function handleDeleteCBTInList(id, setId) {
+  if (!confirm("Delete this CBT question?")) return;
+  try {
+    await fetch(`${API_BASE}/api/cbt-questions/${id}`, {
+      method: "DELETE",
+      headers: authHeaders()
+    });
+    fetchAndRenderSetQuestions(setId);
+    if (currentExamSetId === setId) fetchAndRenderQuestions();
+  } catch { alert("Delete failed"); }
+}
+
+async function handleDeleteTheoryInList(id, setId) {
+  if (!confirm("Delete this theory question?")) return;
+  try {
+    await fetch(`${API_BASE}/api/theory-questions/${id}`, {
+      method: "DELETE",
+      headers: authHeaders()
+    });
+    fetchAndRenderSetQuestions(setId);
+    if (currentExamSetId === setId) fetchAndRenderQuestions();
+  } catch { alert("Delete failed"); }
+}
+
+/* ==========================================================================
+   FORM HELPERS & EXAM SET CRUD
+   ========================================================================== */
+function updateExamCategoryFields() {
+  const category = document.getElementById('examCategory')?.value || '';
+  const universityFields = document.getElementById('university-study-fields');
+  const studyLevel = document.getElementById('studyLevel');
+  const institutionName = document.getElementById('institutionName');
+  const undergraduateField = document.getElementById('undergraduate-level-field');
+  const academicLevel = document.getElementById('academicLevel');
+  const postgraduateNote = document.getElementById('postgraduate-note');
+  const isUniversity = category === 'University';
+
+  universityFields?.classList.toggle('hidden', !isUniversity);
+  if (!isUniversity) {
+    if (studyLevel) studyLevel.value = '';
+    if (academicLevel) academicLevel.value = '';
+    if (institutionName) institutionName.value = '';
+    undergraduateField?.classList.add('hidden');
+    postgraduateNote?.classList.add('hidden');
+    return;
+  }
+
+  const selected = studyLevel?.value || '';
+  const isUndergraduate = selected === 'Undergraduate';
+  undergraduateField?.classList.toggle('hidden', !isUndergraduate);
+  postgraduateNote?.classList.toggle('hidden', selected !== 'Postgraduate');
+  if (!isUndergraduate && academicLevel) academicLevel.value = '';
+}
+document.getElementById('examCategory')?.addEventListener('change', updateExamCategoryFields);
+document.getElementById('studyLevel')?.addEventListener('change', updateExamCategoryFields);
+
+function getTagsArray() {
+  const v = document.getElementById('tags').value.trim();
+  return v ? v.split(',').map(x => x.trim()).filter(Boolean) : [];
+}
+function getExamClassification() {
+  const examCategory = document.getElementById('examCategory')?.value || '';
+  const studyLevel = examCategory === 'University' ? (document.getElementById('studyLevel')?.value || '') : '';
+  const academicLevel = studyLevel === 'Undergraduate' ? (document.getElementById('academicLevel')?.value || '') : '';
+  const institutionName = examCategory === 'University' ? (document.getElementById('institutionName')?.value || '').trim() : '';
+  return { examCategory, studyLevel, academicLevel, institutionName };
+}
+function classificationTags(c) {
+  const tags = [];
+  if (c.examCategory) tags.push(`exam-category:${c.examCategory.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`);
+  if (c.studyLevel) tags.push(`study-level:${c.studyLevel.toLowerCase()}`);
+  if (c.academicLevel) tags.push(`academic-level:${c.academicLevel}`);
+  return tags;
+}
+function restoreExamClassification(set) {
+  const tags = Array.isArray(set?.tags) ? set.tags : [];
+  const categoryTag = tags.find(t => String(t).startsWith('exam-category:'));
+  const studyTag = tags.find(t => String(t).startsWith('study-level:'));
+  const levelTag = tags.find(t => String(t).startsWith('academic-level:'));
+  const slug = categoryTag ? categoryTag.slice('exam-category:'.length) : '';
+  const map = { university:'University', polytechnic:'Polytechnic', college:'College', 'post-utme':'Post-UTME', waec:'WAEC', neco:'NECO', jamb:'JAMB' };
+  document.getElementById('examCategory').value = set?.examCategory || map[slug] || '';
+  document.getElementById('institutionName').value = set?.institutionName || set?.university || '';
+  document.getElementById('studyLevel').value = set?.studyLevel || (studyTag ? (studyTag.endsWith('undergraduate') ? 'Undergraduate' : 'Postgraduate') : '');
+  document.getElementById('academicLevel').value = set?.academicLevel || (levelTag ? levelTag.split(':').pop() : '');
+  updateExamCategoryFields();
+}
+
+function examsetFields() {
+  const classification = getExamClassification();
+  const tags = [...new Set([...getTagsArray(), ...classificationTags(classification)])];
+  return {
+    accessCode: document.getElementById('accessCode').value.trim(),
+    subject: document.getElementById('subject').value.trim(),
+    title: document.getElementById('title').value.trim(),
+    tags,
+    ...classification
+  };
+}
+
+function stripHtml(html) {
+  if (!html) return "";
+  const div = document.createElement("div");
+  div.innerHTML = String(html);
+  return div.textContent || div.innerText || "";
+}
+
+async function saveOrGetExamSet(e) {
+  if (e) e.preventDefault();
+  const msg = document.getElementById("form-message");
+  msg.textContent = "";
+  
+  const { accessCode, subject, title, tags, examCategory, studyLevel, academicLevel, institutionName } = examsetFields();
+
+  if (!examCategory) {
+    msg.textContent = "❌ Please select an exam category.";
+    msg.className = "text-red-600 mt-2 text-sm font-medium";
+    return;
+  }
+  if (examCategory === 'University' && !institutionName) {
+    msg.textContent = "❌ Please enter the university name.";
+    msg.className = "text-red-600 mt-2 text-sm font-medium";
+    return;
+  }
+  if (examCategory === 'University' && !studyLevel) {
+    msg.textContent = "❌ Please select Undergraduate or Postgraduate.";
+    msg.className = "text-red-600 mt-2 text-sm font-medium";
+    return;
+  }
+  if (examCategory === 'University' && studyLevel === 'Undergraduate' && !academicLevel) {
+    msg.textContent = "❌ Please select the undergraduate level (100–500).";
+    msg.className = "text-red-600 mt-2 text-sm font-medium";
+    return;
+  }
+
+  if (!accessCode || !subject || !title) {
+    msg.textContent = "❌ Please provide access code, subject and title";
+    msg.className = "text-red-600 mt-2 text-sm font-medium";
+    return;
+  }
+  
+  const token = localStorage.getItem("token");
+  if (!token) {
+    msg.textContent = "❌ Please log in first";
+    msg.className = "text-red-600 mt-2 text-sm font-medium";
+    return;
+  }
+  
+  msg.textContent = "⏳ Checking your exam sets...";
+  msg.className = "text-gray-500 mt-2 text-sm font-medium";
+  
+  try {
+    const mineRes = await fetch(`${API_BASE}/api/exam-set/mine`, {
+      method: "GET",
+      headers: authHeaders(),
+      credentials: "include"
+    });
+    
+    if (mineRes.status === 401) {
+      throw new Error("Your session has expired. Please log in again.");
+    }
+    if (!mineRes.ok) {
+      throw new Error("Could not fetch your exam sets");
+    }
+    
+    const mySets = await mineRes.json();
+    const existing = Array.isArray(mySets) ? mySets.find(
+      set => String(set.accessCode).toLowerCase() === accessCode.toLowerCase()
+    ) : null;
+    
+    if (existing) {
+      currentExamSetId = existing._id;
+      examSetData = existing;
+      lastAccessCode = existing.accessCode;
+      document.getElementById("selected-examset").textContent = `✓ ${existing.subject} (${existing.accessCode})`;
+      msg.textContent = "✓ Your exam set loaded!";
+      msg.className = "text-green-700 mt-2 text-sm font-medium";
+      fetchAndRenderQuestions();
+      return;
+    }
+    
+    msg.textContent = "⏳ Creating exam set...";
+    const createRes = await fetch(`${API_BASE}/api/exam-set`, {
+      method: "POST",
+      headers: authHeaders(true),
+      credentials: "include",
+      body: JSON.stringify({
+        accessCode,
+        subject,
+        title,
+        tags,
+        examCategory,
+        institutionName,
+        studyLevel,
+        academicLevel,
+        duration: 3600,
+        examType: currentTab === "theory" ? "theory" : "cbt"
+      })
+    });
+    
+    const data = await createRes.json();
+    if (!createRes.ok) {
+      throw new Error(data.error || "Failed to create exam set");
+    }
+    
+    currentExamSetId = data._id;
+    examSetData = data;
+    lastAccessCode = data.accessCode;
+    document.getElementById("selected-examset").textContent = `✓ ${data.subject} (${data.accessCode})`;
+    msg.textContent = "✓ Exam set created!";
+    msg.className = "text-green-700 mt-2 text-sm font-medium";
+    fetchAndRenderQuestions();
+  } catch (err) {
+    console.error(err);
+    msg.textContent = `❌ ${err.message}`;
+    msg.className = "text-red-600 mt-2 text-sm font-medium";
+  }
+}
+
+document.getElementById('save-examset-btn').onclick = saveOrGetExamSet;
+
+document.getElementById('delete-examset-btn').onclick = async function() {
+  if (!currentExamSetId) {
+    alert("❌ No exam set selected.");
+    return;
+  }
+  if (!confirm("⚠️ Delete this Exam Set and ALL its questions? Cannot undo!")) return;
+  try {
+    const resp = await fetch(`${API_BASE}/api/exam-set/${currentExamSetId}`, { 
+      method: "DELETE",
+      headers: authHeaders() 
+    });
+    if (resp.ok) {
+      alert("✓ Exam set deleted.");
+      currentExamSetId = null;
+      examSetData = null;
+      lastAccessCode = "";
+      document.getElementById('selected-examset').textContent = "";
+      document.getElementById('form-message').textContent = "";
+      if (typeof fetchAndRenderQuestions === 'function') fetchAndRenderQuestions();
+    } else {
+      alert("❌ Failed to delete exam set.");
+    }
+  } catch (e) {
+    alert("❌ Network error: " + e.message);
+  }
+};
+
+/* ==========================================================================
+   QUILL EDITORS & SINGLE/BULK ADDITION
+   ========================================================================== */
+let qEditorCBT, expEditorCBT, optAEditorCBT, optBEditorCBT, optCEditorCBT, optDEditorCBT;
+let theoryQEditor, theorySampleEditor;
+
+function initQuillEditors() {
+  if (!window.Quill) return setTimeout(initQuillEditors, 50);
+  
+  // CBT Editors
+  qEditorCBT = new Quill('#manual-q-editor-cbt', { theme: 'snow', placeholder: 'Type question here...', modules: {toolbar: [['bold', 'italic', 'underline', 'image', 'code-block', 'formula']] }});
+  expEditorCBT = new Quill('#manual-expl-editor-cbt', { theme: 'snow', placeholder: 'Explain the answer (optional)...', modules: {toolbar: [['bold', 'italic', 'underline', 'image', 'code-block', 'formula']] }});
+  optAEditorCBT = new Quill('#opt-A-editor-cbt', { theme: 'snow', placeholder: 'Option A...', modules: {toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] }});
+  optBEditorCBT = new Quill('#opt-B-editor-cbt', { theme: 'snow', placeholder: 'Option B...', modules: {toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] }});
+  optCEditorCBT = new Quill('#opt-C-editor-cbt', { theme: 'snow', placeholder: 'Option C...', modules: {toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] }});
+  optDEditorCBT = new Quill('#opt-D-editor-cbt', { theme: 'snow', placeholder: 'Option D...', modules: {toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] }});
+
+  // Theory Editors
+  theoryQEditor = new Quill('#theory-q-editor', { theme: 'snow', placeholder: 'Type theory question here...', modules: {toolbar: [['bold', 'italic', 'underline', 'image', 'code-block', 'formula']] }});
+  theorySampleEditor = new Quill('#theory-sample-editor', { theme: 'snow', placeholder: 'Provide sample answer / reference guide...', modules: {toolbar: [['bold', 'italic', 'underline', 'image', 'code-block', 'formula']] }});
+}
+
+function addRubricBucket(score = 10, desc = "", match = 1, keywords = "") {
+  rubricBucketCounter++;
+  const container = document.getElementById('rubric-buckets');
+  if (!container) return;
+  const div = document.createElement('div');
+  div.className = "rubric-item";
+  div.id = `rubric-bucket-${rubricBucketCounter}`;
+  div.innerHTML = `
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-xs font-bold text-gray-700">Rubric Level #${rubricBucketCounter}</span>
+      <button type="button" onclick="document.getElementById('rubric-bucket-${rubricBucketCounter}').remove()" class="text-red-500 hover:text-red-700 text-xs font-bold">&times; Remove</button>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-2">
+      <div>
+        <label class="text-[11px] font-semibold text-gray-600 block">Score / Marks</label>
+        <input type="number" class="rubric-score w-full border rounded-lg px-2.5 py-1 text-xs" value="${score}">
+      </div>
+      <div>
+        <label class="text-[11px] font-semibold text-gray-600 block">Description</label>
+        <input type="text" class="rubric-desc w-full border rounded-lg px-2.5 py-1 text-xs" placeholder="e.g. Full Answer" value="${desc}">
+      </div>
+      <div>
+        <label class="text-[11px] font-semibold text-gray-600 block">Match Threshold</label>
+        <input type="number" class="rubric-thresh w-full border rounded-lg px-2.5 py-1 text-xs" value="${match}">
+      </div>
+    </div>
+    <div>
+      <label class="text-[11px] font-semibold text-gray-600 block">Keywords (comma separated)</label>
+      <input type="text" class="rubric-keywords w-full border rounded-lg px-2.5 py-1 text-xs" placeholder="e.g. energy, conserved, transformation" value="${keywords}">
+    </div>
+  `;
+  container.appendChild(div);
+}
+
+document.getElementById('add-rubric-btn').onclick = () => addRubricBucket();
+
+document.getElementById('switch-to-json-cbt').onclick = () => {
+  document.getElementById('json-upload-form-cbt').classList.remove('hidden');
+  document.getElementById('manual-form-cbt').classList.add('hidden');
+};
+document.getElementById('switch-to-manual-cbt').onclick = () => {
+  document.getElementById('manual-form-cbt').classList.remove('hidden');
+  document.getElementById('json-upload-form-cbt').classList.add('hidden');
+};
+
+document.getElementById('questionsFile-cbt').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if (file) {
+    const reader = new FileReader();
+    reader.onload = ev => document.getElementById('questionsJSON-cbt').value = ev.target.result;
+    reader.readAsText(file);
+  }
+});
+
+document.getElementById('json-upload-form-cbt').addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const msg = document.getElementById('json-form-message-cbt');
+  msg.textContent = "";
+  if (!currentExamSetId) {
+    msg.textContent = "❌ Select or create an exam set first!";
+    msg.className = "text-red-600 mt-2";
+    return;
+  }
+  let questions;
+  try {
+    questions = JSON.parse(document.getElementById('questionsJSON-cbt').value);
+  } catch (err) {
+    msg.textContent = "❌ Invalid JSON!";
+    msg.className = "text-red-600 mt-2";
+    return;
+  }
+  if (!Array.isArray(questions) || !questions.length) {
+    msg.textContent = "❌ Must be a non-empty array";
+    msg.className = "text-red-600 mt-2";
+    return;
+  }
+  let uploaded = 0, failed = 0;
+  for (let q of questions) {
+    try {
+      const resp = await fetch(`${API_BASE}/api/cbt-questions`, {
+        method: "POST",
+        headers: authHeaders(true),
+        body: JSON.stringify({ examSet: currentExamSetId, question: q.question, options: q.options, answer: q.answer, explanation: q.explanation || "", image: q.image || "" })
+      });
+      (resp.ok ? uploaded++ : failed++);
+    } catch { failed++; }
+  }
+  msg.textContent = `✓ Complete: ${uploaded} added${failed > 0 ? ", " + failed + " failed" : ""}`;
+  msg.className = failed === 0 ? "text-green-700 mt-2" : "text-orange-600 mt-2";
+  if (typeof fetchAndRenderQuestions === 'function') fetchAndRenderQuestions();
+});
+
+document.getElementById('manual-form-cbt').addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const msg = document.getElementById('manual-form-message-cbt');
+  msg.textContent = "";
+  if (!currentExamSetId) {
+    msg.textContent = "❌ Select an exam set first!";
+    msg.className = "text-red-600 mt-2";
+    return;
+  }
+  const qHtml = qEditorCBT.root.innerHTML.trim();
+  const explHtml = expEditorCBT.root.innerHTML.trim();
+  const opts = [
+    { key: "A", text: optAEditorCBT.root.innerHTML.trim() },
+    { key: "B", text: optBEditorCBT.root.innerHTML.trim() },
+    { key: "C", text: optCEditorCBT.root.innerHTML.trim() },
+    { key: "D", text: optDEditorCBT.root.innerHTML.trim() }
+  ];
+  const ans = document.getElementById('manual-answer-cbt').value || "A";
+  if (!qHtml || opts.some(o => !o.text || o.text === "<p><br></p>")) {
+    msg.textContent = "❌ Fill in question and all options!";
+    msg.className = "text-red-600 mt-2";
+    return;
+  }
+  try {
+    const resp = await fetch(`${API_BASE}/api/cbt-questions`, {
+      method: "POST",
+      headers: authHeaders(true),
+      body: JSON.stringify({ examSet: currentExamSetId, question: qHtml, options: opts, answer: ans, explanation: explHtml, image: "" })
+    });
+    if (resp.ok) {
+      msg.textContent = "✓ Question added!";
+      msg.className = "text-green-700 mt-2";
+      qEditorCBT.root.innerHTML = "";
+      expEditorCBT.root.innerHTML = "";
+      [optAEditorCBT, optBEditorCBT, optCEditorCBT, optDEditorCBT].forEach(ed => ed.root.innerHTML = "");
+      if (typeof fetchAndRenderQuestions === 'function') fetchAndRenderQuestions();
+    } else {
+      msg.textContent = "❌ Failed to add question";
+      msg.className = "text-red-600 mt-2";
+    }
+  } catch (err) {
+    msg.textContent = "❌ Error: " + err.message;
+    msg.className = "text-red-600 mt-2";
+  }
+});
+
+document.getElementById('switch-to-json-theory').onclick = () => {
+  document.getElementById('json-upload-form-theory').classList.remove('hidden');
+  document.getElementById('manual-form-theory').classList.add('hidden');
+};
+document.getElementById('switch-to-manual-theory').onclick = () => {
+  document.getElementById('manual-form-theory').classList.remove('hidden');
+  document.getElementById('json-upload-form-theory').classList.add('hidden');
+};
+
+document.getElementById('questionsFile-theory').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if (file) {
+    const reader = new FileReader();
+    reader.onload = ev => document.getElementById('questionsJSON-theory').value = ev.target.result;
+    reader.readAsText(file);
+  }
+});
+
+document.getElementById('json-upload-form-theory').addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const msg = document.getElementById('json-form-message-theory');
+  msg.textContent = "";
+  if (!currentExamSetId) {
+    msg.textContent = "❌ Select or create an exam set first!";
+    msg.className = "text-red-600 mt-2";
+    return;
+  }
+  let questions;
+  try {
+    questions = JSON.parse(document.getElementById('questionsJSON-theory').value);
+  } catch (err) {
+    msg.textContent = "❌ Invalid JSON!";
+    msg.className = "text-red-600 mt-2";
+    return;
+  }
+  if (!Array.isArray(questions) || !questions.length) {
+    msg.textContent = "❌ Must be a non-empty array";
+    msg.className = "text-red-600 mt-2";
+    return;
+  }
+  let uploaded = 0, failed = 0;
+  for (let q of questions) {
+    try {
+      const resp = await fetch(`${API_BASE}/api/theory-questions`, {
+        method: "POST",
+        headers: authHeaders(true),
+        body: JSON.stringify({
+          examSet: currentExamSetId,
+          questionNumber: q.questionNumber || 1,
+          question: q.question,
+          maxMarks: q.maxMarks || 10,
+          expectedLength: q.expectedLength || "medium",
+          sampleAnswer: q.sampleAnswer || "",
+          rubric: q.rubric || { scoreBuckets: [] }
+        })
+      });
+      (resp.ok ? uploaded++ : failed++);
+    } catch { failed++; }
+  }
+  msg.textContent = `✓ Complete: ${uploaded} added${failed > 0 ? ", " + failed + " failed" : ""}`;
+  msg.className = failed === 0 ? "text-green-700 mt-2" : "text-orange-600 mt-2";
+  if (typeof fetchAndRenderQuestions === 'function') fetchAndRenderQuestions();
+});
+
+document.getElementById('manual-form-theory').addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const msg = document.getElementById('theory-form-message');
+  msg.textContent = "";
+  if (!currentExamSetId) {
+    msg.textContent = "❌ Select an exam set first!";
+    msg.className = "text-red-600 mt-2";
+    return;
+  }
+  const qNumber = parseInt(document.getElementById('theory-q-number').value) || 1;
+  const maxMarks = parseInt(document.getElementById('theory-max-marks').value) || 10;
+  const expLen = document.getElementById('theory-length').value || "medium";
+  const qHtml = theoryQEditor.root.innerHTML.trim();
+  const sampleHtml = theorySampleEditor.root.innerHTML.trim();
+
+  const scoreBuckets = [];
+  document.querySelectorAll('#rubric-buckets .rubric-item').forEach(item => {
+    const score = parseInt(item.querySelector('.rubric-score').value) || 0;
+    const description = item.querySelector('.rubric-desc').value.trim();
+    const matchThreshold = parseInt(item.querySelector('.rubric-thresh').value) || 1;
+    const kwStr = item.querySelector('.rubric-keywords').value.trim();
+    const keywords = kwStr ? kwStr.split(',').map(k => k.trim()).filter(Boolean) : [];
+    scoreBuckets.push({ score, description, matchThreshold, keywords });
+  });
+
+  if (!qHtml || qHtml === "<p><br></p>") {
+    msg.textContent = "❌ Please enter question text!";
+    msg.className = "text-red-600 mt-2";
+    return;
+  }
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/theory-questions`, {
+      method: "POST",
+      headers: authHeaders(true),
+      body: JSON.stringify({
+        examSet: currentExamSetId,
+        questionNumber: qNumber,
+        maxMarks: maxMarks,
+        expectedLength: expLen,
+        question: qHtml,
+        sampleAnswer: sampleHtml,
+        rubric: { scoreBuckets }
+      })
+    });
+    if (resp.ok) {
+      msg.textContent = "✓ Theory question added!";
+      msg.className = "text-green-700 mt-2";
+      theoryQEditor.root.innerHTML = "";
+      theorySampleEditor.root.innerHTML = "";
+      if (typeof fetchAndRenderQuestions === 'function') fetchAndRenderQuestions();
+    } else {
+      msg.textContent = "❌ Failed to add theory question";
+      msg.className = "text-red-600 mt-2";
+    }
+  } catch (err) {
+    msg.textContent = "❌ Error: " + err.message;
+    msg.className = "text-red-600 mt-2";
+  }
+});
+
+/* ==========================================================================
+   DASHBOARD DATA FETCHING & RENDERING
+   ========================================================================== */
+async function fetchAndRenderQuestions() {
+  const accessCode = lastAccessCode || document.getElementById('accessCode').value.trim();
+  const subject = document.getElementById('subject').value.trim();
+
+  if (!accessCode) {
+    document.getElementById('no-questions-msg-cbt').textContent = "Enter access code and subject";
+    document.getElementById('no-questions-msg-theory').textContent = "Enter access code and subject";
+    return;
+  }
+
+  let examSetId = currentExamSetId;
+  try {
+    if (!examSetId) {
+      const setRes = await fetch(`${API_BASE}/api/exam-set/by-access?accessCode=${encodeURIComponent(accessCode)}&subject=${encodeURIComponent(subject)}`);
+      const data = await setRes.json();
+      examSetId = data.examSet?._id;
+      currentExamSetId = examSetId;
+    }
+    if (!examSetId) throw new Error("Exam set not found");
+  } catch {
+    document.getElementById('no-questions-msg-cbt').textContent = "Could not find exam set";
+    document.getElementById('no-questions-msg-theory').textContent = "Could not find exam set";
+    return;
+  }
+
+  const tbodyCbt = document.getElementById('questions-tbody-cbt');
+  const tbodyTheory = document.getElementById('questions-tbody-theory');
+  tbodyCbt.innerHTML = renderTableSkeleton(5, 3);
+  tbodyTheory.innerHTML = renderTableSkeleton(5, 3);
+
+  try {
+     const resp = await fetch(`${API_BASE}/api/cbt-questions?examSet=${encodeURIComponent(examSetId)}`, {
+       headers: authHeaders()
+     });
+     const questions = await resp.json();
+     const msg = document.getElementById('no-questions-msg-cbt');
+     tbodyCbt.innerHTML = "";
+     msg.textContent = "";
+ 
+     if (!Array.isArray(questions) || questions.length === 0) {
+       msg.textContent = "No CBT questions";
+     } else {
+       questions.forEach((q, idx) => {
+         const row = document.createElement('tr');
+         row.innerHTML = `
+           <td class="p-2 border">${idx + 1}</td>
+           <td class="p-2 border truncate-cell" onclick="showFullHtmlModal(\`${q.question.replace(/`/g, '\\`')}\`)"><a href="javascript:void(0)" class="text-blue-600 underline">${stripHtml(q.question).substring(0, 50)}..</a></td>
+           <td class="p-2 border font-bold">${q.answer}</td>
+           <td class="p-2 border truncate-cell text-xs">${(q.options || []).map(o => o.key).join(", ")}</td>
+           <td class="p-2 border">
+             <button data-id="${q._id}" class="edit-btn bg-yellow-400 px-3 py-1 rounded text-xs mr-1" onclick="showEditModalCBT('${q._id}')">Edit</button>
+             <button data-id="${q._id}" class="delete-btn bg-red-600 text-white px-3 py-1 rounded text-xs" onclick="handleDeleteCBT('${q._id}')">Delete</button>
+           </td>
+         `;
+         tbodyCbt.appendChild(row);
+       });
+     }
+   } catch (e) {
+     tbodyCbt.innerHTML = "";
+     document.getElementById('no-questions-msg-cbt').textContent = "Failed to fetch CBT questions";
+   }
+ 
+   try {
+     const resp = await fetch(`${API_BASE}/api/theory-questions?examSet=${encodeURIComponent(examSetId)}`, {
+       headers: authHeaders()
+     });
+     const questions = await resp.json();
+     const msg = document.getElementById('no-questions-msg-theory');
+     tbodyTheory.innerHTML = "";
+     msg.textContent = "";
+ 
+     if (!Array.isArray(questions) || questions.length === 0) {
+       msg.textContent = "No theory questions";
+     } else {
+       questions.forEach((q, idx) => {
+         const rubricCount = (q.rubric?.scoreBuckets || []).length;
+         const row = document.createElement('tr');
+         row.innerHTML = `
+           <td class="p-2 border font-bold">Q${q.questionNumber}</td>
+           <td class="p-2 border truncate-cell"><a href="javascript:void(0)" class="text-green-600 underline" onclick="showFullHtmlModal(\`${q.question.replace(/`/g, '\\`')}\`)">${stripHtml(q.question).substring(0, 50)}..</a></td>
+           <td class="p-2 border text-center font-bold">${q.maxMarks}</td>
+           <td class="p-2 border text-center">${rubricCount} level${rubricCount !== 1 ? 's' : ''}</td>
+           <td class="p-2 border">
+             <button class="edit-btn bg-yellow-400 px-3 py-1 rounded text-xs mr-1" onclick="showEditModalTheory('${q._id}')">Edit</button>
+             <button class="delete-btn bg-red-600 text-white px-3 py-1 rounded text-xs" onclick="handleDeleteTheory('${q._id}')">Delete</button>
+           </td>
+         `;
+         tbodyTheory.appendChild(row);
+       });
+     }
+   } catch (e) {
+     tbodyTheory.innerHTML = "";
+     document.getElementById('no-questions-msg-theory').textContent = "Failed to fetch theory questions";
+   }
+}
+
+/* ==========================================================================
+   MODALS & EDITING HANDLERS
+   ========================================================================== */
+window.showFullHtmlModal = function(htmlContent, title = "Content") {
+  let modal = document.createElement("div");
+  modal.className = "fixed left-0 top-0 w-full h-full bg-black bg-opacity-50 flex items-center justify-center z-50";
+  modal.innerHTML = `
+    <div class="bg-white p-8 rounded-xl shadow-xl max-w-2xl w-full relative">
+      <button id="close-full-modal" class="absolute top-3 right-3 text-2xl px-2 text-gray-400 hover:text-gray-800">&times;</button>
+      <div class="max-h-[60vh] overflow-y-auto prose">${htmlContent}</div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  document.getElementById("close-full-modal").onclick = () => document.body.removeChild(modal);
+};
+
+window.handleDeleteCBT = async function(id) {
+  if (!confirm("Delete this CBT question?")) return;
+  try {
+    await fetch(`${API_BASE}/api/cbt-questions/${id}`, { 
+      method: "DELETE",
+      headers: authHeaders() 
+    });
+    fetchAndRenderQuestions();
+  } catch { alert("Delete failed"); }
+};
+
+window.handleDeleteTheory = async function(id) {
+  if (!confirm("Delete this theory question?")) return;
+  try {
+    await fetch(`${API_BASE}/api/theory-questions/${id}`, { 
+      method: "DELETE", 
+      headers: authHeaders() 
+    });
+    fetchAndRenderQuestions();
+  } catch { alert("Delete failed"); }
+};
+
+window.showEditModalCBT = async function(id) {
+  try {
+    const res = await fetch(`${API_BASE}/api/cbt-questions/${id}`, { headers: authHeaders() });
+    if (!res.ok) throw new Error("Could not fetch question details");
+    const q = await res.json();
+
+    const root = document.getElementById('edit-modal-root-cbt');
+    root.innerHTML = `
+      <div class="edit-modal-bg">
+        <div class="edit-modal-panel max-w-2xl">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-bold text-gray-900">Edit CBT Question</h3>
+            <button type="button" id="close-edit-cbt" class="text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
+          </div>
+          <form id="edit-cbt-form" class="space-y-4 text-left">
+            <div>
+              <label class="text-xs font-semibold text-gray-700 block mb-1">Question Text</label>
+              <div id="edit-cbt-q-editor"></div>
+            </div>
+            <div class="space-y-3">
+              <div>
+                <label class="text-xs font-semibold text-gray-700 block mb-1">Option A</label>
+                <div id="edit-cbt-optA"></div>
+              </div>
+              <div>
+                <label class="text-xs font-semibold text-gray-700 block mb-1">Option B</label>
+                <div id="edit-cbt-optB"></div>
+              </div>
+              <div>
+                <label class="text-xs font-semibold text-gray-700 block mb-1">Option C</label>
+                <div id="edit-cbt-optC"></div>
+              </div>
+              <div>
+                <label class="text-xs font-semibold text-gray-700 block mb-1">Option D</label>
+                <div id="edit-cbt-optD"></div>
+              </div>
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-gray-700 block mb-1">Correct Answer</label>
+              <select id="edit-cbt-answer" class="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold">
+                <option value="A" ${q.answer === 'A' ? 'selected' : ''}>Option A</option>
+                <option value="B" ${q.answer === 'B' ? 'selected' : ''}>Option B</option>
+                <option value="C" ${q.answer === 'C' ? 'selected' : ''}>Option C</option>
+                <option value="D" ${q.answer === 'D' ? 'selected' : ''}>Option D</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-gray-700 block mb-1">Explanation</label>
+              <div id="edit-cbt-expl"></div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" id="cancel-edit-cbt" class="px-4 py-2 border rounded-xl text-xs font-semibold text-gray-600">Cancel</button>
+              <button type="submit" class="px-5 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700">Save Changes</button>
+            </div>
+            <div id="edit-cbt-msg" class="text-xs font-medium"></div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    const edQ = new Quill('#edit-cbt-q-editor', { theme: 'snow', modules: { toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] } });
+    const edA = new Quill('#edit-cbt-optA', { theme: 'snow', modules: { toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] } });
+    const edB = new Quill('#edit-cbt-optB', { theme: 'snow', modules: { toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] } });
+    const edC = new Quill('#edit-cbt-optC', { theme: 'snow', modules: { toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] } });
+    const edD = new Quill('#edit-cbt-optD', { theme: 'snow', modules: { toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] } });
+    const edExpl = new Quill('#edit-cbt-expl', { theme: 'snow', modules: { toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] } });
+
+    edQ.root.innerHTML = q.question || '';
+    const opts = q.options || [];
+    edA.root.innerHTML = (opts.find(o => o.key === 'A') || {}).text || '';
+    edB.root.innerHTML = (opts.find(o => o.key === 'B') || {}).text || '';
+    edC.root.innerHTML = (opts.find(o => o.key === 'C') || {}).text || '';
+    edD.root.innerHTML = (opts.find(o => o.key === 'D') || {}).text || '';
+    edExpl.root.innerHTML = q.explanation || '';
+
+    const closeModal = () => root.innerHTML = '';
+    document.getElementById('close-edit-cbt').onclick = closeModal;
+    document.getElementById('cancel-edit-cbt').onclick = closeModal;
+
+    document.getElementById('edit-cbt-form').onsubmit = async function(e) {
+      e.preventDefault();
+      const msg = document.getElementById('edit-cbt-msg');
+      msg.textContent = "Saving...";
+      msg.className = "text-indigo-600 mt-2";
+      const updatedOpts = [
+        { key: "A", text: edA.root.innerHTML.trim() },
+        { key: "B", text: edB.root.innerHTML.trim() },
+        { key: "C", text: edC.root.innerHTML.trim() },
+        { key: "D", text: edD.root.innerHTML.trim() }
+      ];
+      try {
+        const resp = await fetch(`${API_BASE}/api/cbt-questions/${id}`, {
+          method: "PUT",
+          headers: authHeaders(true),
+          body: JSON.stringify({
+            question: edQ.root.innerHTML.trim(),
+            options: updatedOpts,
+            answer: document.getElementById('edit-cbt-answer').value,
+            explanation: edExpl.root.innerHTML.trim()
+          })
+        });
+        if (resp.ok) {
+          closeModal();
+          if (typeof fetchAndRenderQuestions === 'function') fetchAndRenderQuestions();
+          if (currentExamSetId) fetchAndRenderSetQuestions(currentExamSetId);
+        } else {
+          msg.textContent = "Failed to update question.";
+          msg.className = "text-red-600 mt-2";
+        }
+      } catch (err) {
+        msg.textContent = "Error: " + err.message;
+        msg.className = "text-red-600 mt-2";
+      }
+    };
+  } catch (err) {
+    alert("Failed to load question details: " + err.message);
+  }
+};
+
+window.showEditModalTheory = async function(id) {
+  try {
+    const res = await fetch(`${API_BASE}/api/theory-questions/${id}`, { headers: authHeaders() });
+    if (!res.ok) throw new Error("Could not fetch question details");
+    const q = await res.json();
+
+    const root = document.getElementById('edit-modal-root-theory');
+    root.innerHTML = `
+      <div class="edit-modal-bg">
+        <div class="edit-modal-panel max-w-2xl">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-bold text-gray-900">Edit Theory Question</h3>
+            <button type="button" id="close-edit-theory" class="text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
+          </div>
+          <form id="edit-theory-form" class="space-y-4 text-left">
+            <div class="grid grid-cols-3 gap-3">
+              <div>
+                <label class="text-xs font-semibold text-gray-700 block mb-1">Question #</label>
+                <input type="number" id="edit-theory-num" value="${q.questionNumber || 1}" class="w-full border border-gray-200 rounded-xl px-3 py-1.5 text-xs">
+              </div>
+              <div>
+                <label class="text-xs font-semibold text-gray-700 block mb-1">Max Marks</label>
+                <input type="number" id="edit-theory-marks" value="${q.maxMarks || 10}" class="w-full border border-gray-200 rounded-xl px-3 py-1.5 text-xs">
+              </div>
+              <div>
+                <label class="text-xs font-semibold text-gray-700 block mb-1">Length</label>
+                <select id="edit-theory-length" class="w-full border border-gray-200 rounded-xl px-3 py-1.5 text-xs">
+                  <option value="short" ${q.expectedLength === 'short' ? 'selected' : ''}>Short</option>
+                  <option value="medium" ${q.expectedLength === 'medium' ? 'selected' : ''}>Medium</option>
+                  <option value="long" ${q.expectedLength === 'long' ? 'selected' : ''}>Long</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-gray-700 block mb-1">Question Text</label>
+              <div id="edit-theory-q-editor"></div>
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-gray-700 block mb-1">Sample Answer</label>
+              <div id="edit-theory-sample"></div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" id="cancel-edit-theory" class="px-4 py-2 border rounded-xl text-xs font-semibold text-gray-600">Cancel</button>
+              <button type="submit" class="px-5 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700">Save Changes</button>
+            </div>
+            <div id="edit-theory-msg" class="text-xs font-medium"></div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    const edQ = new Quill('#edit-theory-q-editor', { theme: 'snow', modules: { toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] } });
+    const edSample = new Quill('#edit-theory-sample', { theme: 'snow', modules: { toolbar: [['bold', 'italic', 'underline', 'image', 'formula']] } });
+
+    edQ.root.innerHTML = q.question || '';
+    edSample.root.innerHTML = q.sampleAnswer || '';
+
+    const closeModal = () => root.innerHTML = '';
+    document.getElementById('close-edit-theory').onclick = closeModal;
+    document.getElementById('cancel-edit-theory').onclick = closeModal;
+
+    document.getElementById('edit-theory-form').onsubmit = async function(e) {
+      e.preventDefault();
+      const msg = document.getElementById('edit-theory-msg');
+      msg.textContent = "Saving...";
+      msg.className = "text-indigo-600 mt-2";
+      try {
+        const resp = await fetch(`${API_BASE}/api/theory-questions/${id}`, {
+          method: "PUT",
+          headers: authHeaders(true),
+          body: JSON.stringify({
+            questionNumber: parseInt(document.getElementById('edit-theory-num').value) || 1,
+            maxMarks: parseInt(document.getElementById('edit-theory-marks').value) || 10,
+            expectedLength: document.getElementById('edit-theory-length').value,
+            question: edQ.root.innerHTML.trim(),
+            sampleAnswer: edSample.root.innerHTML.trim()
+          })
+        });
+        if (resp.ok) {
+          closeModal();
+          if (typeof fetchAndRenderQuestions === 'function') fetchAndRenderQuestions();
+          if (currentExamSetId) fetchAndRenderSetQuestions(currentExamSetId);
+        } else {
+          msg.textContent = "Failed to update question.";
+          msg.className = "text-red-600 mt-2";
+        }
+      } catch (err) {
+        msg.textContent = "Error: " + err.message;
+        msg.className = "text-red-600 mt-2";
+      }
+    };
+  } catch (err) {
+    alert("Failed to load question details: " + err.message);
+  }
+};
+
+/* ==========================================================================
+   INITIALIZATION ON LOAD
+   ========================================================================== */
+document.addEventListener("DOMContentLoaded", () => {
+  fetchCurrentUser();
+  initQuillEditors();
+  addRubricBucket(10, "Full Answer", 1, "");
+
+  // Refresh results button listener
+  document.getElementById('refresh-results-btn')?.addEventListener('click', () => {
+    loadAndRenderResults();
+  });
+
+  // Ensure results load after page/user/exam sets load (non-blocking)
+  setTimeout(() => {
+    if (window.myExamSets && window.myExamSets.length) {
+      loadAndRenderResults();
+    } else {
+      fetchMyExamSets().then(() => loadAndRenderResults()).catch(() => loadAndRenderResults());
+    }
+  }, 400);
+});
+</script>
+
+
+<script>
+(function () {
+  const menuButton = document.getElementById('eh-mobile-menu-toggle');
+  const sidebar = document.getElementById('eh-desktop-sidebar');
+  const backdrop = document.getElementById('eh-mobile-menu-backdrop');
+  if (!menuButton || !sidebar || !backdrop) return;
+
+  function openMenu() {
+    sidebar.classList.add('eh-mobile-open');
+    backdrop.classList.add('eh-visible');
+    document.body.classList.add('eh-menu-open');
+    menuButton.setAttribute('aria-expanded', 'true');
+    menuButton.setAttribute('aria-label', 'Close navigation menu');
+  }
+
+  function closeMenu() {
+    sidebar.classList.remove('eh-mobile-open');
+    backdrop.classList.remove('eh-visible');
+    document.body.classList.remove('eh-menu-open');
+    menuButton.setAttribute('aria-expanded', 'false');
+    menuButton.setAttribute('aria-label', 'Open navigation menu');
+  }
+
+  menuButton.addEventListener('click', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    sidebar.classList.contains('eh-mobile-open') ? closeMenu() : openMenu();
+  });
+  backdrop.addEventListener('click', closeMenu);
+  sidebar.addEventListener('click', function (event) {
+    const navItem = event.target.closest('.eh-nav-link');
+    if (navItem) closeMenu();
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') closeMenu();
+  });
+  window.addEventListener('resize', function () {
+    if (window.innerWidth >= 1024) closeMenu();
+  });
+})();
+</script>
+
+
+<script>
+// Guided uploader, dynamic manual question builder and action-button protection.
+(function(){
+ const $=id=>document.getElementById(id); let manualCounts={cbt:0,theory:0};
+ function setStep(n){document.querySelectorAll('.wizard-step').forEach(el=>{let k=+el.dataset.step;el.classList.toggle('active',k===n);el.classList.toggle('done',k<n)});}
+ window.addManualQuestion=function(mode){const host=$(`manual-question-list-${mode}`);if(!host)return;const i=++manualCounts[mode];const card=document.createElement('article');card.className='manual-question-card rounded-2xl border border-gray-200 p-4 space-y-3';card.dataset.index=i;
+ let html=`<div class="flex items-center justify-between"><h4 class="font-bold text-sm text-gray-800">Question ${host.children.length+1}</h4><button type="button" class="remove-manual-question text-xs font-bold text-red-600" onclick="this.closest('.manual-question-card').remove();renumberManualQuestions('${mode}')">Remove</button></div><label class="block text-xs font-semibold text-gray-600">Question text</label><textarea class="mq-question w-full border rounded-xl p-3 text-sm" rows="3" placeholder="Enter question" required></textarea>`;
+ if(mode==='cbt'){html+=`<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${['A','B','C','D'].map(k=>`<div><label class="block text-xs font-semibold text-gray-600 mb-1">Option ${k}</label><textarea class="mq-option w-full border rounded-xl p-3 text-sm" data-key="${k}" rows="2" placeholder="Option ${k}" required></textarea></div>`).join('')}</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><div><label class="block text-xs font-semibold text-gray-600">Correct answer</label><select class="mq-answer w-full border rounded-xl p-3 text-sm"><option>A</option><option>B</option><option>C</option><option>D</option></select></div><div><label class="block text-xs font-semibold text-gray-600">Explanation (optional)</label><textarea class="mq-explanation w-full border rounded-xl p-3 text-sm" rows="2"></textarea></div></div>`;}
+ else {html+=`<div class="grid grid-cols-1 sm:grid-cols-3 gap-3"><div><label class="block text-xs font-semibold text-gray-600">Maximum marks</label><input class="mq-marks w-full border rounded-xl p-3 text-sm" type="number" min="1" value="10"></div><div><label class="block text-xs font-semibold text-gray-600">Expected answer length</label><select class="mq-length w-full border rounded-xl p-3 text-sm"><option value="short">Short</option><option value="medium" selected>Medium</option><option value="long">Long</option></select></div></div><label class="block text-xs font-semibold text-gray-600">Sample answer (optional)</label><textarea class="mq-sample w-full border rounded-xl p-3 text-sm" rows="3"></textarea>`;}
+ card.innerHTML=html;host.appendChild(card);renumberManualQuestions(mode);};
+ window.renumberManualQuestions=function(mode){document.querySelectorAll(`#manual-question-list-${mode} .manual-question-card h4`).forEach((h,i)=>h.textContent=`Question ${i+1}`)};
+ function buttonBusy(btn,busy,label){if(!btn)return;if(busy){btn.dataset.oldHtml=btn.innerHTML;btn.disabled=true;btn.classList.add('eh-loading');btn.innerHTML=`<span class="eh-spinner"></span><span>${label||'Please wait...'}</span>`;}else{btn.disabled=false;btn.classList.remove('eh-loading');if(btn.dataset.oldHtml)btn.innerHTML=btn.dataset.oldHtml;}}
+ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.type==='submit'||b.id==='save-examset-btn'||b.id==='delete-examset-btn'||b.id.startsWith('refresh')){if(b.disabled)return; if(b.type==='submit'||b.id==='save-examset-btn')buttonBusy(b,true,'Processing...');setTimeout(()=>{if(b.isConnected)buttonBusy(b,false)},12000);}});
+ // The first stage is completed only after the existing create/select endpoint succeeds.
+ const originalSave=window.saveOrGetExamSet; // function declaration is global in this page
+ if(typeof originalSave==='function'){
+  window.saveOrGetExamSet=async function(e){const result=await originalSave(e);if(currentExamSetId||document.getElementById('selected-examset')?.textContent){$('mode-step')?.classList.remove('hidden');$('upload-method-step')?.classList.remove('hidden');setStep(2);document.getElementById('mode-step')?.scrollIntoView({behavior:'smooth',block:'start'});} };
+  $('save-examset-btn')?.removeEventListener('click',originalSave);$('save-examset-btn').onclick=window.saveOrGetExamSet;
+ }
+ // Mode and method transitions.
+ const oldSwitch=window.switchTab;window.switchTab=function(mode){if(oldSwitch)oldSwitch(mode);setStep(3);};
+ ['cbt','theory'].forEach(mode=>{
+  $(`switch-to-manual-${mode}`)?.addEventListener('click',()=>{ $(`multi-manual-${mode}`).classList.remove('hidden');$(`json-upload-form-${mode}`).classList.add('hidden');$(`manual-form-${mode}`).classList.add('hidden');if(!$(`manual-question-list-${mode}`).children.length)addManualQuestion(mode);setStep(3);});
+  $(`switch-to-json-${mode}`)?.addEventListener('click',()=>{ $(`json-upload-form-${mode}`).classList.remove('hidden');$(`multi-manual-${mode}`).classList.add('hidden');$(`manual-form-${mode}`).classList.add('hidden');setStep(3);});
+  $(`multi-manual-${mode}`)?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,btn=form.querySelector('[type=submit]'),msg=$(`multi-message-${mode}`),cards=[...form.querySelectorAll('.manual-question-card')];if(!currentExamSetId){msg.textContent='Create or select an exam set first.';msg.className='text-red-600';return;}if(!cards.length){msg.textContent='Add at least one question.';msg.className='text-red-600';return;}buttonBusy(btn,true,'Uploading questions...');let ok=0,fail=0;
+   try{for(let idx=0;idx<cards.length;idx++){const c=cards[idx],q=c.querySelector('.mq-question').value.trim();if(!q){fail++;continue;}let url=mode==='cbt'?`${API_BASE}/api/cbt-questions`:`${API_BASE}/api/theory-questions`,payload;
+    if(mode==='cbt'){const options=[...c.querySelectorAll('.mq-option')].map(o=>({key:o.dataset.key,text:o.value.trim()}));if(options.some(o=>!o.text)){fail++;continue;}payload={examSet:currentExamSetId,question:q,options,answer:c.querySelector('.mq-answer').value,explanation:c.querySelector('.mq-explanation').value.trim(),image:''};}
+    else{payload={examSet:currentExamSetId,questionNumber:idx+1,question:q,maxMarks:Number(c.querySelector('.mq-marks').value)||10,expectedLength:c.querySelector('.mq-length').value,sampleAnswer:c.querySelector('.mq-sample').value.trim(),rubric:{scoreBuckets:[]}};}
+    try{const r=await fetch(url,{method:'POST',headers:authHeaders(true),credentials:'include',body:JSON.stringify(payload)});if(r.ok)ok++;else fail++;}catch{fail++;}
+   }
+   msg.textContent=`${ok} question(s) uploaded${fail?`; ${fail} failed`:''}.`;msg.className=fail?'text-amber-700':'text-green-700';if(ok){form.reset();$(`manual-question-list-${mode}`).innerHTML='';manualCounts[mode]=0;addManualQuestion(mode);if(typeof fetchAndRenderQuestions==='function')fetchAndRenderQuestions();setStep(4);}
+   }finally{buttonBusy(btn,false);}
+  });
+  // Any JSON upload success proceeds to preview step.
+  $(`json-upload-form-${mode}`)?.addEventListener('submit',()=>setTimeout(()=>setStep(4),1000));
+ });
+ window.showLinksSection=function(){switchMainView('dashboard');$('results-section')?.classList.add('hidden');$('links-section')?.classList.remove('hidden');setDesktopNavActive('links');renderExamLinks();};
+ window.renderExamLinks=async function(){const box=$('exam-links-container');if(!box)return;box.innerHTML='<p class="text-sm text-gray-400">Loading your exam sets...</p>';try{const r=await fetch(`${API_BASE}/api/exam-set/mine`,{headers:authHeaders(),credentials:'include'});if(!r.ok)throw Error('Unable to load exam sets');const sets=await r.json();if(!Array.isArray(sets)||!sets.length){box.innerHTML='<p class="text-sm text-gray-500">No exam links yet. Create an exam set first.</p>';return;}box.innerHTML=sets.map(set=>{const url=`${location.origin}/exam?accessCode=${encodeURIComponent(set.accessCode||'')}&subject=${encodeURIComponent(set.subject||'')}`;return `<div class="border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div><p class="font-bold text-sm">${escapeHtml(set.title||set.subject||'Exam set')}</p><p class="text-xs text-gray-500">${escapeHtml(set.accessCode||'')} · ${escapeHtml(set.subject||'')}</p><p class="text-xs text-indigo-600 break-all mt-1">${escapeHtml(url)}</p></div><button type="button" class="rounded-lg bg-indigo-600 text-white px-4 py-2 text-xs font-bold" onclick="navigator.clipboard.writeText(${JSON.stringify(url)}).then(()=>this.textContent='Copied!')">Copy link</button></div>`}).join('');}catch(err){box.innerHTML=`<p class="text-sm text-red-600">${escapeHtml(err.message)}</p>`;}};
+ // Results and questions remain their own full-screen sections; hide links on other routes.
+ const oldSwitchMain=window.switchMainView;window.switchMainView=function(view){$('links-section')?.classList.add('hidden');if(oldSwitchMain)oldSwitchMain(view);};
+ document.addEventListener('DOMContentLoaded',()=>{setStep(1);$('mode-step')?.classList.add('hidden');$('upload-method-step')?.classList.add('hidden');});
+})();
+</script>
+
+</body>
+</html>
