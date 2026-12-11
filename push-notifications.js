@@ -1,0 +1,129 @@
+/* ExamGuard PWA push integration. Public app ID only; REST API keys stay on the backend. */
+(function () {
+  "use strict";
+  const APP_ID = "39326914-3a29-4a39-ace7-a9ae2545c93c";
+  const SDK_URL = "https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js";
+  const TOKEN_KEYS = ["examguard_token", "token", "student_jwt_token", "authToken"];
+  const USER_KEYS = ["examguard_user", "user", "student", "currentUser"];
+  let oneSignalReady = false;
+
+  function readValue(key) {
+    try { return localStorage.getItem(key) || sessionStorage.getItem(key) || ""; }
+    catch (_) { return ""; }
+  }
+
+  function decodeJwt(token) {
+    try {
+      const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      return JSON.parse(decodeURIComponent(atob(part).split("").map(c => "%" + c.charCodeAt(0).toString(16).padStart(2, "0")).join("")));
+    } catch (_) { return {}; }
+  }
+
+  function getUserId() {
+    for (const key of USER_KEYS) {
+      const raw = readValue(key);
+      if (!raw) continue;
+      try {
+        const user = JSON.parse(raw);
+        const id = user?._id || user?.id || user?.userId;
+        if (id) return String(id);
+      } catch (_) {}
+    }
+    for (const key of TOKEN_KEYS) {
+      const token = readValue(key);
+      if (!token) continue;
+      const claims = decodeJwt(token);
+      const id = claims.id || claims._id || claims.userId || claims.sub;
+      if (id) return String(id);
+    }
+    return null;
+  }
+
+  function ensureSdk() {
+    if (window.OneSignalDeferred) return;
+    window.OneSignalDeferred = [];
+    const script = document.createElement("script");
+    script.src = SDK_URL;
+    script.defer = true;
+    document.head.appendChild(script);
+  }
+
+  function showPrompt(OneSignal) {
+    if (!document.body || !OneSignal.Notifications || !OneSignal.User?.PushSubscription) return;
+    if (OneSignal.Notifications.permissionNative === "denied") return;
+    const dismissedUntil = Number(readValue("examguard_push_prompt_dismissed") || 0);
+    if (dismissedUntil > Date.now()) return;
+    if (document.getElementById("examguardPushPrompt")) return;
+
+    const box = document.createElement("aside");
+    box.id = "examguardPushPrompt";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", "Enable notifications");
+    box.innerHTML = `
+      <div class="eg-push-copy"><strong>Stay updated</strong><span>Get important ExamGuard alerts on this device.</span></div>
+      <button type="button" class="eg-push-enable">Enable</button>
+      <button type="button" class="eg-push-close" aria-label="Dismiss">×</button>`;
+    Object.assign(box.style, { position:"fixed", right:"16px", bottom:"18px", zIndex:"2147483000", display:"flex", alignItems:"center", gap:"12px", maxWidth:"min(420px, calc(100vw - 32px))", padding:"14px 14px 14px 16px", borderRadius:"16px", background:"#102f55", color:"#fff", boxShadow:"0 12px 35px rgba(15,23,42,.28)", font:"14px/1.4 system-ui,sans-serif" });
+    const copy = box.querySelector(".eg-push-copy");
+    Object.assign(copy.style,{display:"flex",flexDirection:"column",gap:"3px",flex:"1"});
+    copy.querySelector("span").style.color="#dbeafe";
+    const enable = box.querySelector(".eg-push-enable");
+    Object.assign(enable.style,{border:0,borderRadius:"10px",padding:"9px 13px",background:"#fff",color:"#102f55",fontWeight:"700",cursor:"pointer"});
+    const close = box.querySelector(".eg-push-close");
+    Object.assign(close.style,{border:0,background:"transparent",color:"#fff",fontSize:"22px",cursor:"pointer",lineHeight:1});
+    close.addEventListener("click",()=>{ try{localStorage.setItem("examguard_push_prompt_dismissed",String(Date.now()+7*86400000));}catch(_){} box.remove(); });
+    enable.addEventListener("click",async()=>{
+      enable.disabled=true; enable.textContent="Enabling…";
+      try {
+        if (OneSignal.Notifications.permissionNative === "default") {
+          await OneSignal.Notifications.requestPermission();
+        }
+        if (OneSignal.Notifications.permission) await OneSignal.User.PushSubscription.optIn();
+        box.remove();
+      } catch (error) {
+        console.warn("Push permission request failed:",error);
+        enable.disabled=false; enable.textContent="Try again";
+      }
+    });
+    document.body.appendChild(box);
+  }
+
+  ensureSdk();
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  window.OneSignalDeferred.push(async function (OneSignal) {
+    try {
+      await OneSignal.init({
+        appId: APP_ID,
+        safari_web_id: "web.onesignal.auto.6836a56b-23bd-4172-b38f-daf17d70b8cc",
+        serviceWorkerPath: "/OneSignalSDKWorker.js",
+        serviceWorkerParam: { scope: "/" },
+        notifyButton: { enable: false }
+      });
+      oneSignalReady = true;
+      const userId = getUserId();
+      if (userId) await OneSignal.login(userId);
+      if (userId && OneSignal.User?.PushSubscription?.optedIn !== true) {
+        const display = () => showPrompt(OneSignal);
+        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded",display,{once:true});
+        else display();
+      }
+      OneSignal.User?.PushSubscription?.addEventListener?.("change", change => {
+        window.dispatchEvent(new CustomEvent("examguard:push-subscription-change",{detail:change}));
+      });
+      window.ExamGuardPush = {
+        ready: () => oneSignalReady,
+        enable: async () => {
+          if (!userId) throw new Error("Please sign in before enabling notifications.");
+          await OneSignal.Notifications.requestPermission();
+          if (OneSignal.Notifications.permission) await OneSignal.User.PushSubscription.optIn();
+          return !!OneSignal.User.PushSubscription.optedIn;
+        },
+        disable: async () => { await OneSignal.User.PushSubscription.optOut(); return true; },
+        logout: async () => { await OneSignal.logout(); return true; },
+        status: () => ({ supported:OneSignal.Notifications.isPushSupported(), permission:OneSignal.Notifications.permissionNative, subscribed:!!OneSignal.User.PushSubscription.optedIn, userId })
+      };
+    } catch (error) {
+      console.warn("ExamGuard push initialization failed:",error);
+    }
+  });
+})();

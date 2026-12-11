@@ -1,6 +1,4 @@
-self.options = {
-    "domain": "shoukigaigoors.net",
-    "zoneId": 9934179
-}
-self.lary = ""
-importScripts('https://shoukigaigoors.net/act/files/service-worker.min.js?r=sw')
+// Safe placeholder service worker. Push delivery is handled by OneSignalSDKWorker.js.
+// This file intentionally does not import or execute third-party scripts.
+self.addEventListener("install", event => { event.waitUntil(self.skipWaiting()); });
+self.addEventListener("activate", event => { event.waitUntil(self.clients.claim()); });

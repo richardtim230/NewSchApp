@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Push Notifications | ExamGuard Admin</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+  <script src="/push-notifications.js" defer></script>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-800">
+  <main class="mx-auto max-w-3xl px-4 py-10">
+    <header class="mb-8">
+      <p class="text-xs font-bold uppercase tracking-[.2em] text-blue-700">ExamGuard Administration</p>
+      <h1 class="mt-2 text-3xl font-extrabold">Push notifications</h1>
+      <p class="mt-2 text-slate-500">Send an announcement to all subscribed devices or selected user accounts.</p>
+    </header>
+    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <form id="pushForm" class="space-y-5">
+        <div>
+          <label for="title" class="mb-2 block text-sm font-semibold">Notification title</label>
+          <input id="title" maxlength="120" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-600" placeholder="Important update from ExamGuard">
+        </div>
+        <div>
+          <label for="message" class="mb-2 block text-sm font-semibold">Message</label>
+          <textarea id="message" maxlength="2000" rows="4" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-600" placeholder="Write your notification message..."></textarea>
+        </div>
+        <div>
+          <label for="url" class="mb-2 block text-sm font-semibold">Destination URL (optional)</label>
+          <input id="url" type="url" class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-600" placeholder="https://oau.examguard.com.ng/">
+        </div>
+        <fieldset class="rounded-xl bg-slate-50 p-4">
+          <legend class="px-1 text-sm font-semibold">Recipients</legend>
+          <label class="flex items-center gap-3 py-2"><input id="sendAll" type="checkbox" class="h-4 w-4 accent-blue-700" checked><span class="text-sm">All subscribed users</span></label>
+          <div class="mt-2">
+            <label for="userIds" class="mb-2 block text-sm text-slate-600">Or selected user IDs (comma-separated)</label>
+            <textarea id="userIds" rows="2" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2" placeholder="MongoDB user IDs"></textarea>
+          </div>
+        </fieldset>
+        <div id="feedback" class="hidden rounded-xl px-4 py-3 text-sm" role="status"></div>
+        <button id="sendBtn" class="w-full rounded-xl bg-blue-700 px-5 py-3 font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">Send notification</button>
+      </form>
+    </section>
+  </main>
+<script>
+(() => {
+  const API_BASE = "https://examguide.onrender.com";
+  const form = document.getElementById("pushForm");
+  const button = document.getElementById("sendBtn");
+  const feedback = document.getElementById("feedback");
+  const show = (message, good) => {
+    feedback.textContent = message;
+    feedback.className = `rounded-xl px-4 py-3 text-sm ${good ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-800"}`;
+  };
+  const getToken = () => ["examguard_token", "token", "authToken"].map(k => localStorage.getItem(k) || sessionStorage.getItem(k)).find(Boolean);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const token = getToken();
+    if (!token) return show("Please sign in with an administrator account first.", false);
+    const userIds = document.getElementById("userIds").value.split(",").map(x => x.trim()).filter(Boolean);
+    const all = document.getElementById("sendAll").checked;
+    if (!all && !userIds.length) return show("Choose all subscribed users or enter at least one user ID.", false);
+    const payload = {
+      title: document.getElementById("title").value.trim(),
+      message: document.getElementById("message").value.trim(),
+      url: document.getElementById("url").value.trim(),
+      all,
+      userIds: all ? [] : userIds,
+      type: "admin_announcement"
+    };
+    button.disabled = true; button.textContent = "Sending…";
+    try {
+      const response = await fetch(`${API_BASE}/api/push/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        body: JSON.stringify(payload)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new Error(result.message || "Unable to send notification.");
+      show(`Notification submitted successfully${result.notificationId ? ` (ID: ${result.notificationId})` : ""}.`, true);
+      form.reset(); document.getElementById("sendAll").checked = true;
+    } catch (error) { show(error.message, false); }
+    finally { button.disabled = false; button.textContent = "Send notification"; }
+  });
+})();
+</script>
+</body>
+</html>
