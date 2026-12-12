@@ -25,53 +25,6 @@
   let oneSignalUserId = null;
   let initializationPromise = null;
 
-  function waitForWorkerActivation(registration, timeoutMs = 12000) {
-    if (registration.active) return Promise.resolve(registration);
-
-    return new Promise((resolve, reject) => {
-      const worker = registration.installing || registration.waiting;
-      if (!worker) {
-        reject(new Error('OneSignal service worker did not start installing.'));
-        return;
-      }
-
-      const timeout = setTimeout(() => {
-        worker.removeEventListener('statechange', onStateChange);
-        reject(new Error('Timed out waiting for OneSignal service worker activation.'));
-      }, timeoutMs);
-
-      function onStateChange() {
-        if (worker.state === 'activated' || registration.active) {
-          clearTimeout(timeout);
-          worker.removeEventListener('statechange', onStateChange);
-          resolve(registration);
-        } else if (worker.state === 'redundant') {
-          clearTimeout(timeout);
-          worker.removeEventListener('statechange', onStateChange);
-          reject(new Error('OneSignal service worker became redundant.'));
-        }
-      }
-
-      worker.addEventListener('statechange', onStateChange);
-      onStateChange();
-    });
-  }
-
-  async function registerOneSignalWorker() {
-    if (!('serviceWorker' in navigator)) {
-      throw new Error('This browser does not support service workers.');
-    }
-
-    const registration = await navigator.serviceWorker.register(
-      '/OneSignalSDKWorker.js',
-      { scope: '/', updateViaCache: 'none' }
-    );
-
-    await waitForWorkerActivation(registration);
-    console.info('[ExamGuard Push] OneSignal service worker ready:', registration.scope);
-    return registration;
-  }
-
   function readValue(key) {
     try { return localStorage.getItem(key) || sessionStorage.getItem(key) || ""; }
     catch (_) { return ""; }
@@ -158,11 +111,10 @@
 
     initializationPromise = (async () => {
       try {
-        await registerOneSignalWorker();
-
         const oneSignalOptions = {
           appId: hostConfig.appId,
           serviceWorkerPath: '/OneSignalSDKWorker.js',
+          serviceWorkerUpdaterPath: '/OneSignalSDKUpdaterWorker.js',
           serviceWorkerParam: { scope: '/' },
           notifyButton: { enable: false }
         };
