@@ -309,6 +309,18 @@ async function setRegLoading(isLoading) {
     }
 }
 
+// Notify the OneSignal integration after a real account is saved locally.
+// push-notifications.js listens for this event and calls OneSignal.login(userId).
+function notifyOneSignalAuthChanged(user) {
+    const userId = user?._id || user?.id || user?.userId;
+    if (!userId || String(userId).startsWith("guest_")) return;
+    try {
+        window.dispatchEvent(new Event("examguard:auth-changed"));
+    } catch (error) {
+        console.warn("Could not notify OneSignal about login:", error);
+    }
+}
+
 // ====== LOGIN HANDLING ======
 if (forms.login) {
     forms.login.addEventListener('submit', async function(e) {
@@ -336,6 +348,7 @@ if (forms.login) {
 
                 if (loginData.user) {
                     localStorage.setItem('studentData', JSON.stringify(loginData.user));
+                    notifyOneSignalAuthChanged(loginData.user);
                 }
 
                 try {
@@ -350,6 +363,7 @@ if (forms.login) {
                     if (profileResp.ok && profileData.user) {
                         const user = profileData.user;
                         localStorage.setItem('studentData', JSON.stringify(user));
+                        notifyOneSignalAuthChanged(user);
 
                         const role = user.role;
                         let roleMsg = "Welcome!";
@@ -816,6 +830,7 @@ async function completeGoogleSignIn(result, requestedAction) {
         console.warn("Could not refresh Google user profile:", profileError);
     }
     localStorage.setItem("studentData", JSON.stringify(user));
+    notifyOneSignalAuthChanged(user);
     const role = user.role || "student";
     const isNew = !!result.isNewUser;
     showStatusModal(
