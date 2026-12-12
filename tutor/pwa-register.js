@@ -2,7 +2,9 @@
 // updateViaCache: 'none' prevents browsers from reusing a cached service-worker
 // script when checking for a new version.
 if ('serviceWorker' in navigator) {
-  const SERVICE_WORKER_URL = '../tutor/service-worker.js';
+  // Keep the app's own worker under /tutor/ so it does not replace
+  // OneSignal's root-scoped notification worker.
+  const SERVICE_WORKER_URL = '/tutor/service-worker.js';
   let activeRegistration = null;
   let reloadAfterControllerChange = false;
 
@@ -10,7 +12,7 @@ if ('serviceWorker' in navigator) {
     try {
       const registration = await navigator.serviceWorker.register(
         SERVICE_WORKER_URL,
-        { updateViaCache: 'none' }
+        { scope: '/tutor/', updateViaCache: 'none' }
       );
       activeRegistration = registration;
       console.log('Service Worker registered successfully:', registration);
