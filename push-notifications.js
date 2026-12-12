@@ -1,7 +1,23 @@
 /* ExamGuard PWA push integration. Public app ID only; REST API keys stay on the backend. */
 (function () {
   "use strict";
-  const APP_ID = "39326914-3a29-4a39-ace7-a9ae2545c93c";
+  const HOST_CONFIG = {
+    "www.examguard.com.ng": {
+      appId: "85c1ffaa-abcf-4acb-be6b-79bde698bdc0"
+    },
+    "examguard.com.ng": {
+      appId: "85c1ffaa-abcf-4acb-be6b-79bde698bdc0"
+    },
+    "oau.examgaurd.com.ng": {
+      appId: "39326914-3a29-4a39-ace7-a9ae2545c93c",
+      safariWebId: "web.onesignal.auto.6836a56b-23bd-4172-b38f-daf17d70b8cc"
+    }
+  };
+  const hostConfig = HOST_CONFIG[window.location.hostname.toLowerCase()];
+  if (!hostConfig) {
+    console.warn("[ExamGuard Push] No OneSignal app is configured for this domain:", window.location.hostname);
+    return;
+  }
   const SDK_URL = "https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js";
   const TOKEN_KEYS = ["examguard_token", "token", "student_jwt_token", "authToken"];
   const USER_KEYS = ["examguard_user", "user", "student", "currentUser"];
@@ -92,13 +108,15 @@
   window.OneSignalDeferred = window.OneSignalDeferred || [];
   window.OneSignalDeferred.push(async function (OneSignal) {
     try {
-      await OneSignal.init({
-        appId: APP_ID,
-        safari_web_id: "web.onesignal.auto.6836a56b-23bd-4172-b38f-daf17d70b8cc",
+      const oneSignalOptions = {
+        appId: hostConfig.appId,
         serviceWorkerPath: "/OneSignalSDKWorker.js",
         serviceWorkerParam: { scope: "/" },
         notifyButton: { enable: false }
-      });
+      };
+      // This Safari Web ID belongs to the OAU OneSignal app only.
+      if (hostConfig.safariWebId) oneSignalOptions.safari_web_id = hostConfig.safariWebId;
+      await OneSignal.init(oneSignalOptions);
       oneSignalReady = true;
       const userId = getUserId();
       if (userId) await OneSignal.login(userId);
