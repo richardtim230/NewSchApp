@@ -22,6 +22,55 @@
   const TOKEN_KEYS = ["examguard_token", "token", "student_jwt_token", "authToken"];
   const USER_KEYS = ["examguard_user", "user", "student", "currentUser"];
   let oneSignalReady = false;
+  let oneSignalUserId = null;
+  let initializationPromise = null;
+
+  function waitForWorkerActivation(registration, timeoutMs = 12000) {
+    if (registration.active) return Promise.resolve(registration);
+
+    return new Promise((resolve, reject) => {
+      const worker = registration.installing || registration.waiting;
+      if (!worker) {
+        reject(new Error('OneSignal service worker did not start installing.'));
+        return;
+      }
+
+      const timeout = setTimeout(() => {
+        worker.removeEventListener('statechange', onStateChange);
+        reject(new Error('Timed out waiting for OneSignal service worker activation.'));
+      }, timeoutMs);
+
+      function onStateChange() {
+        if (worker.state === 'activated' || registration.active) {
+          clearTimeout(timeout);
+          worker.removeEventListener('statechange', onStateChange);
+          resolve(registration);
+        } else if (worker.state === 'redundant') {
+          clearTimeout(timeout);
+          worker.removeEventListener('statechange', onStateChange);
+          reject(new Error('OneSignal service worker became redundant.'));
+        }
+      }
+
+      worker.addEventListener('statechange', onStateChange);
+      onStateChange();
+    });
+  }
+
+  async function registerOneSignalWorker() {
+    if (!('serviceWorker' in navigator)) {
+      throw new Error('This browser does not support service workers.');
+    }
+
+    const registration = await navigator.serviceWorker.register(
+      '/OneSignalSDKWorker.js',
+      { scope: '/', updateViaCache: 'none' }
+    );
+
+    await waitForWorkerActivation(registration);
+    console.info('[ExamGuard Push] OneSignal service worker ready:', registration.scope);
+    return registration;
+  }
 
   function readValue(key) {
     try { return localStorage.getItem(key) || sessionStorage.getItem(key) || ""; }
@@ -104,44 +153,124 @@
     document.body.appendChild(box);
   }
 
+  async function initializeOneSignal(OneSignal) {
+    if (initializationPromise) return initializationPromise;
+
+    initializationPromise = (async () => {
+      try {
+        await registerOneSignalWorker();
+
+        const oneSignalOptions = {
+          appId: hostConfig.appId,
+          serviceWorkerPath: '/OneSignalSDKWorker.js',
+          serviceWorkerParam: { scope: '/' },
+          notifyButton: { enable: false }
+        };
+
+        // This Safari Web ID belongs to the OAU OneSignal app only.
+        if (hostConfig.safariWebId) {
+          oneSignalOptions.safari_web_id = hostConfig.safariWebId;
+        }
+
+        await OneSignal.init(oneSignalOptions);
+        oneSignalReady = true;
+
+        await syncOneSignalUser(OneSignal);
+
+        if (oneSignalUserId && OneSignal.User?.PushSubscription?.optedIn !== true) {
+          const display = () => showPrompt(OneSignal);
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', display, { once: true });
+          } else {
+            display();
+          }
+        }
+
+        OneSignal.User?.PushSubscription?.addEventListener?.('change', change => {
+          window.dispatchEvent(new CustomEvent('examguard:push-subscription-change', { detail: change }));
+        });
+
+        window.ExamGuardPush = {
+          ready: () => oneSignalReady,
+          enable: async () => {
+            if (!oneSignalUserId) {
+              await syncOneSignalUser(OneSignal);
+            }
+            if (!oneSignalUserId) {
+              throw new Error('Please sign in before enabling notifications.');
+            }
+            await OneSignal.Notifications.requestPermission();
+            if (OneSignal.Notifications.permission) {
+              await OneSignal.User.PushSubscription.optIn();
+            }
+            return !!OneSignal.User.PushSubscription.optedIn;
+          },
+          disable: async () => {
+            await OneSignal.User.PushSubscription.optOut();
+            return true;
+          },
+          logout: async () => {
+            await OneSignal.logout();
+            oneSignalUserId = null;
+            return true;
+          },
+          syncUser: async () => syncOneSignalUser(OneSignal),
+          status: () => ({
+            supported: OneSignal.Notifications.isPushSupported(),
+            permission: OneSignal.Notifications.permissionNative,
+            subscribed: !!OneSignal.User.PushSubscription.optedIn,
+            userId: oneSignalUserId
+          })
+        };
+
+        console.info('[ExamGuard Push] OneSignal initialized successfully.');
+      } catch (error) {
+        oneSignalReady = false;
+        initializationPromise = null;
+        console.error('[ExamGuard Push] Initialization failed:', error);
+      }
+    })();
+
+    return initializationPromise;
+  }
+
+  async function syncOneSignalUser(OneSignal) {
+    const userId = getUserId();
+
+    if (!userId) {
+      console.info('[ExamGuard Push] No signed-in user ID found yet.');
+      return null;
+    }
+
+    if (userId !== oneSignalUserId) {
+      await OneSignal.login(userId);
+      oneSignalUserId = userId;
+      console.info('[ExamGuard Push] OneSignal user linked:', userId);
+    }
+
+    return oneSignalUserId;
+  }
+
   ensureSdk();
   window.OneSignalDeferred = window.OneSignalDeferred || [];
-  window.OneSignalDeferred.push(async function (OneSignal) {
-    try {
-      const oneSignalOptions = {
-        appId: hostConfig.appId,
-        serviceWorkerPath: "/OneSignalSDKWorker.js",
-        serviceWorkerParam: { scope: "/" },
-        notifyButton: { enable: false }
-      };
-      // This Safari Web ID belongs to the OAU OneSignal app only.
-      if (hostConfig.safariWebId) oneSignalOptions.safari_web_id = hostConfig.safariWebId;
-      await OneSignal.init(oneSignalOptions);
-      oneSignalReady = true;
-      const userId = getUserId();
-      if (userId) await OneSignal.login(userId);
-      if (userId && OneSignal.User?.PushSubscription?.optedIn !== true) {
-        const display = () => showPrompt(OneSignal);
-        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded",display,{once:true});
-        else display();
-      }
-      OneSignal.User?.PushSubscription?.addEventListener?.("change", change => {
-        window.dispatchEvent(new CustomEvent("examguard:push-subscription-change",{detail:change}));
+  window.OneSignalDeferred.push(initializeOneSignal);
+
+  // Re-check identity when another tab updates the login/session storage.
+  window.addEventListener('storage', () => {
+    if (oneSignalReady && window.OneSignal) {
+      syncOneSignalUser(window.OneSignal).catch(error => {
+        console.warn('[ExamGuard Push] Could not refresh OneSignal user:', error);
       });
-      window.ExamGuardPush = {
-        ready: () => oneSignalReady,
-        enable: async () => {
-          if (!userId) throw new Error("Please sign in before enabling notifications.");
-          await OneSignal.Notifications.requestPermission();
-          if (OneSignal.Notifications.permission) await OneSignal.User.PushSubscription.optIn();
-          return !!OneSignal.User.PushSubscription.optedIn;
-        },
-        disable: async () => { await OneSignal.User.PushSubscription.optOut(); return true; },
-        logout: async () => { await OneSignal.logout(); return true; },
-        status: () => ({ supported:OneSignal.Notifications.isPushSupported(), permission:OneSignal.Notifications.permissionNative, subscribed:!!OneSignal.User.PushSubscription.optedIn, userId })
-      };
-    } catch (error) {
-      console.warn("ExamGuard push initialization failed:",error);
+    }
+  });
+
+  // Pages can dispatch this after completing an in-page login:
+  // window.dispatchEvent(new Event('examguard:auth-changed'));
+  window.addEventListener('examguard:auth-changed', () => {
+    if (oneSignalReady && window.OneSignal) {
+      syncOneSignalUser(window.OneSignal).catch(error => {
+        console.warn('[ExamGuard Push] Could not link signed-in user:', error);
+      });
     }
   });
 })();
