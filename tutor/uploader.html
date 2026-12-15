@@ -420,6 +420,9 @@
     #uploader-wizard .rich-field { background:#fff; border-radius:12px; }
     #uploader-wizard .question-card { overflow:visible; }
     #links-section { width:100%; }
+    #institution-suggestions button { display:block; width:100%; text-align:left; padding:11px 14px; font-size:13px; color:#334155; }
+    #institution-suggestions button:hover, #institution-suggestions button:focus { background:#eef2ff; outline:none; }
+    #institution-suggestions .institution-meta { display:block; color:#94a3b8; font-size:11px; margin-top:2px; }
     </style>
 </head>
 <body class="bg-[#f8f9fc] min-h-screen text-gray-800 pb-28">
@@ -532,10 +535,22 @@
           <div id="university-study-fields" class="hidden space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4">
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-start">
               <label for="institutionName" class="text-sm font-semibold text-gray-700 pt-3">University Name</label>
-              <div class="sm:col-span-2">
-                <input type="text" id="institutionName" maxlength="120" autocomplete="organization" placeholder="e.g. Obafemi Awolowo University"
+              <div class="sm:col-span-2 relative">
+                <input type="text" id="institutionName" maxlength="120" autocomplete="off" placeholder="Type to search your institution"
+                  aria-autocomplete="list" aria-controls="institution-suggestions"
                   class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm">
-                <p class="text-xs text-gray-400 mt-1.5">Enter the university this exam belongs to. Use its full, commonly recognised name.</p>
+                <input type="hidden" id="institutionId" value="">
+                <div id="institution-suggestions" role="listbox" class="hidden absolute z-30 left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl"></div>
+                <p id="institution-search-hint" class="text-xs text-gray-400 mt-1.5">Search and select an institution from the list.</p>
+              </div>
+            </div>
+            <div id="department-assignment-row" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-start">
+              <label for="departmentId" class="text-sm font-semibold text-gray-700 pt-3">Department (optional)</label>
+              <div class="sm:col-span-2">
+                <select id="departmentId" disabled class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all text-sm">
+                  <option value="">Select an institution first</option>
+                </select>
+                <p class="text-xs text-gray-400 mt-1.5">Attach this question set to a department in the selected institution.</p>
               </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-start">
@@ -1868,9 +1883,175 @@ function examsetFields() {
     subject: document.getElementById('subject').value.trim(),
     title: document.getElementById('title').value.trim(),
     tags,
+    institutionId: document.getElementById('institutionId')?.value || '',
+    departmentId: document.getElementById('departmentId')?.value || '',
+    departmentSlug: document.getElementById('departmentId')?.selectedOptions?.[0]?.dataset?.slug || '',
     ...classification
   };
 }
+
+/* Institution and department picker for question-set ownership. */
+let institutionDirectoryCache = null;
+let departmentDirectoryCache = null;
+let institutionSearchTimer = null;
+let institutionFetchPromise = null;
+
+async function loadInstitutionDirectory() {
+  if (institutionDirectoryCache) return institutionDirectoryCache;
+  if (institutionFetchPromise) return institutionFetchPromise;
+  institutionFetchPromise = fetch(`${API_BASE}/api/institutions`, { credentials: "include" })
+    .then(async response => {
+      if (!response.ok) throw new Error("Could not load the institution list.");
+      const payload = await response.json();
+      institutionDirectoryCache = Array.isArray(payload) ? payload : (payload.institutions || []);
+      return institutionDirectoryCache;
+    })
+    .finally(() => { institutionFetchPromise = null; });
+  return institutionFetchPromise;
+}
+
+async function loadDepartmentDirectory() {
+  if (departmentDirectoryCache) return departmentDirectoryCache;
+  const response = await fetch(`${API_BASE}/api/department-portal`, { credentials: "include" });
+  if (!response.ok) throw new Error("Could not load departments.");
+  const payload = await response.json();
+  departmentDirectoryCache = Array.isArray(payload) ? payload : (payload.departments || []);
+  return departmentDirectoryCache;
+}
+
+function renderInstitutionSuggestions(items, query) {
+  const box = document.getElementById("institution-suggestions");
+  if (!box) return;
+  box.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("div");
+    empty.className = "px-4 py-3 text-xs text-slate-500";
+    empty.textContent = query ? "No matching institution found." : "Start typing to search institutions.";
+    box.appendChild(empty);
+  } else {
+    items.slice(0, 12).forEach(institution => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("role", "option");
+      const name = document.createElement("span");
+      name.textContent = institution.name || "Unnamed institution";
+      const meta = document.createElement("span");
+      meta.className = "institution-meta";
+      meta.textContent = [institution.abbreviation, institution.slug].filter(Boolean).join(" · ");
+      button.append(name, meta);
+      button.addEventListener("click", () => selectUploaderInstitution(institution));
+      box.appendChild(button);
+    });
+  }
+  box.classList.remove("hidden");
+}
+
+async function selectUploaderInstitution(institution) {
+  const input = document.getElementById("institutionName");
+  const idInput = document.getElementById("institutionId");
+  const box = document.getElementById("institution-suggestions");
+  const hint = document.getElementById("institution-search-hint");
+  const row = document.getElementById("department-assignment-row");
+  const select = document.getElementById("departmentId");
+  if (!input || !idInput || !select) return;
+
+  input.value = institution.name || "";
+  idInput.value = institution._id || institution.id || "";
+  box?.classList.add("hidden");
+  if (hint) hint.textContent = "Institution selected.";
+  row?.classList.remove("hidden");
+  select.disabled = true;
+  select.innerHTML = '<option value="">Loading departments…</option>';
+
+  try {
+    const departments = await loadDepartmentDirectory();
+    const selectedId = String(idInput.value);
+    const matching = departments.filter(department => {
+      const linkedInstitution = department.institution;
+      const linkedId = linkedInstitution && typeof linkedInstitution === "object"
+        ? (linkedInstitution._id || linkedInstitution.id)
+        : linkedInstitution;
+      return String(linkedId || "") === selectedId;
+    });
+    select.innerHTML = '<option value="">Do not assign to a department</option>';
+    matching.forEach(department => {
+      const option = document.createElement("option");
+      option.value = department._id || department.id || "";
+      option.dataset.slug = department.slug || "";
+      option.textContent = department.name || "Department";
+      select.appendChild(option);
+    });
+    select.disabled = false;
+    if (!matching.length) {
+      select.innerHTML = '<option value="">No departments listed for this institution</option>';
+      select.disabled = true;
+    }
+  } catch (error) {
+    select.innerHTML = '<option value="">Unable to load departments</option>';
+    select.disabled = true;
+    if (hint) hint.textContent = error.message;
+  }
+}
+
+function clearUploaderInstitutionSelection() {
+  const idInput = document.getElementById("institutionId");
+  const row = document.getElementById("department-assignment-row");
+  const select = document.getElementById("departmentId");
+  if (idInput) idInput.value = "";
+  row?.classList.add("hidden");
+  if (select) {
+    select.innerHTML = '<option value="">Select an institution first</option>';
+    select.disabled = true;
+  }
+}
+
+const institutionInput = document.getElementById("institutionName");
+institutionInput?.addEventListener("input", () => {
+  clearUploaderInstitutionSelection();
+  const query = institutionInput.value.trim().toLowerCase();
+  const hint = document.getElementById("institution-search-hint");
+  if (hint) hint.textContent = "Choose an institution from the matching results.";
+  clearTimeout(institutionSearchTimer);
+  if (query.length < 2) {
+    document.getElementById("institution-suggestions")?.classList.add("hidden");
+    return;
+  }
+  institutionSearchTimer = setTimeout(async () => {
+    const box = document.getElementById("institution-suggestions");
+    if (box) {
+      box.innerHTML = '<div class="px-4 py-3 text-xs text-slate-500">Searching institutions…</div>';
+      box.classList.remove("hidden");
+    }
+    try {
+      const institutions = await loadInstitutionDirectory();
+      const matches = institutions.filter(item =>
+        `${item.name || ""} ${item.abbreviation || ""} ${item.slug || ""}`.toLowerCase().includes(query)
+      );
+      renderInstitutionSuggestions(matches, query);
+    } catch (error) {
+      renderInstitutionSuggestions([], query);
+      if (hint) hint.textContent = error.message;
+    }
+  }, 220);
+});
+institutionInput?.addEventListener("focus", async () => {
+  const query = institutionInput.value.trim().toLowerCase();
+  if (query.length < 2) return;
+  try {
+    const institutions = await loadInstitutionDirectory();
+    renderInstitutionSuggestions(institutions.filter(item =>
+      `${item.name || ""} ${item.abbreviation || ""} ${item.slug || ""}`.toLowerCase().includes(query)
+    ), query);
+  } catch (error) {
+    const hint = document.getElementById("institution-search-hint");
+    if (hint) hint.textContent = error.message;
+  }
+});
+document.addEventListener("click", event => {
+  if (!event.target.closest("#institutionName") && !event.target.closest("#institution-suggestions")) {
+    document.getElementById("institution-suggestions")?.classList.add("hidden");
+  }
+});
 
 function stripHtml(html) {
   if (!html) return "";
@@ -1884,15 +2065,15 @@ async function saveOrGetExamSet(e) {
   const msg = document.getElementById("form-message");
   msg.textContent = "";
   
-  const { accessCode, subject, title, tags, examCategory, studyLevel, academicLevel, institutionName } = examsetFields();
+  const { accessCode, subject, title, tags, examCategory, studyLevel, academicLevel, institutionName, institutionId, departmentId, departmentSlug } = examsetFields();
 
   if (!examCategory) {
     msg.textContent = "❌ Please select an exam category.";
     msg.className = "text-red-600 mt-2 text-sm font-medium";
     return;
   }
-  if (examCategory === 'University' && !institutionName) {
-    msg.textContent = "❌ Please enter the university name.";
+  if (examCategory === 'University' && (!institutionName || !institutionId)) {
+    msg.textContent = "❌ Search for and select an institution from the list.";
     msg.className = "text-red-600 mt-2 text-sm font-medium";
     return;
   }
@@ -1943,6 +2124,16 @@ async function saveOrGetExamSet(e) {
     ) : null;
     
     if (existing) {
+      if (departmentId && departmentSlug && String(existing.departmentId || "") !== String(departmentId)) {
+        const attachRes = await fetch(`${API_BASE}/api/department-portal/${encodeURIComponent(departmentSlug)}/examinations/${encodeURIComponent(existing._id)}/attach`, {
+          method: "POST",
+          headers: authHeaders(true),
+          credentials: "include"
+        });
+        const attachData = await attachRes.json().catch(() => ({}));
+        if (!attachRes.ok) throw new Error(attachData.message || "Could not attach this question set to the selected department.");
+        existing.departmentId = departmentId;
+      }
       currentExamSetId = existing._id;
       examSetData = existing;
       lastAccessCode = existing.accessCode;
@@ -1967,6 +2158,7 @@ async function saveOrGetExamSet(e) {
         institutionName,
         studyLevel,
         academicLevel,
+        departmentId: departmentId || null,
         duration: 3600,
         examType: currentTab === "theory" ? "theory" : "cbt"
       })
