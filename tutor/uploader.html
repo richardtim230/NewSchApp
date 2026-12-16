@@ -2852,8 +2852,41 @@ window.showEditModalTheory = async function(id) {
 /* ==========================================================================
    INITIALIZATION ON LOAD
    ========================================================================== */
-document.addEventListener("DOMContentLoaded", () => {
-  fetchCurrentUser();
+async function receiveDepartmentLoginToken(timeoutMs = 6500) {
+  if (localStorage.getItem("token")) return true;
+  if (!window.opener) return false;
+  const match = location.hash.match(/(?:^#|&)department-auth=([^&]+)/);
+  if (!match) return false;
+  const nonce = decodeURIComponent(match[1]);
+  const openerOrigin = document.referrer ? new URL(document.referrer).origin : "";
+  if (!/^https:\/\/[a-z0-9-]+\.examguard\.com\.ng$/i.test(openerOrigin)) return false;
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = value => { if (settled) return; settled = true; clearInterval(retry); clearTimeout(timer); window.removeEventListener("message", onMessage); resolve(value); };
+    const onMessage = event => {
+      if (event.origin !== openerOrigin || event.source !== window.opener || event.data?.type !== "EXAMCOMPASS_AUTH_RESPONSE" || event.data?.nonce !== nonce || typeof event.data?.token !== "string" || !event.data.token) return;
+      localStorage.setItem("token", event.data.token);
+      localStorage.setItem("student_jwt_token", event.data.token);
+      history.replaceState(null, "", location.pathname + location.search);
+      finish(true);
+    };
+    const request = () => { try { window.opener.postMessage({ type: "EXAMCOMPASS_AUTH_REQUEST", nonce }, openerOrigin); } catch (_) {} };
+    window.addEventListener("message", onMessage);
+    const retry = setInterval(request, 300);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    request();
+  });
+}
+
+function redirectUploaderToLogin() {
+  const target = location.origin + location.pathname + location.search;
+  location.replace(`${location.origin}/mock.html?redirect=${encodeURIComponent(target)}`);
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  await receiveDepartmentLoginToken();
+  const user = await fetchCurrentUser();
+  if (!user) { redirectUploaderToLogin(); return; }
   initQuillEditors();
   addRubricBucket(10, "Full Answer", 1, "");
 
