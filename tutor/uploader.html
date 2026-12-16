@@ -1111,28 +1111,45 @@ function renderCardSkeletons(count = 3) {
   return html;
 }
 
-/* ==========================================================================\n   DEPARTMENT PORTAL SESSION HANDOFF\n   The uploader is hosted on a different origin, so it cannot read the\n   department portal's localStorage directly. Receive the token from the\n   authenticated opener before making any authenticated API requests.\n   ========================================================================== */
-let departmentAuthReady = Promise.resolve(false);
-(function receiveDepartmentPortalSession(){
-  const match = location.hash.match(/(?:^#|&)department-auth=([^&]+)/);
-  if (!match || !window.opener) return;
-  const nonce = decodeURIComponent(match[1]);
-  departmentAuthReady = new Promise(resolve => {
+/* ==========================================================================
+   DEPARTMENT PORTAL SESSION HANDOFF
+   The uploader lives on examguard.com.ng while department portals use a
+   subdomain. localStorage is origin-scoped, so request the token from the
+   opener before making any authenticated API request.
+   ========================================================================== */
+const uploaderAuthReady = (() => {
+  const params = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const nonce = params.get('department-auth');
+  const departmentOrigin = params.get('department-origin');
+  if (!nonce) return Promise.resolve(localStorage.getItem('token') || '');
+  // Remove the nonce from the address bar immediately.
+  history.replaceState(null, document.title, location.pathname + location.search);
+  return new Promise(resolve => {
     let settled = false;
-    const finish = value => { if (settled) return; settled = true; clearInterval(retry); clearTimeout(timeout); window.removeEventListener('message', onMessage); resolve(value); };
-    const onMessage = event => {
-      if (event.origin !== 'https://examguard.com.ng' || event.source !== window.opener) return;
-      const message = event.data || {};
-      if (message.type !== 'EXAMCOMPASS_AUTH_RESPONSE' || message.nonce !== nonce || typeof message.token !== 'string' || !message.token.trim()) return;
-      localStorage.setItem('token', message.token);
-      history.replaceState(null, '', location.pathname + location.search);
-      finish(true);
+    const finish = value => {
+      if (settled) return;
+      settled = true;
+      clearInterval(retryTimer);
+      clearTimeout(timeoutTimer);
+      window.removeEventListener('message', onResponse);
+      if (value) localStorage.setItem('token', value);
+      resolve(value || '');
     };
-    window.addEventListener('message', onMessage);
-    const request = () => { try { window.opener.postMessage({type:'EXAMCOMPASS_AUTH_REQUEST', nonce}, 'https://examguard.com.ng'); } catch (_) {} };
+    const onResponse = event => {
+      if (!departmentOrigin || event.origin !== departmentOrigin || event.source !== window.opener) return;
+      const data = event.data || {};
+      if (data.type !== 'EXAMCOMPASS_AUTH_RESPONSE' || data.nonce !== nonce || typeof data.token !== 'string' || !data.token.trim()) return;
+      finish(data.token.trim());
+    };
+    window.addEventListener('message', onResponse);
+    const request = () => {
+      if (!window.opener || window.opener.closed) return;
+      if (!departmentOrigin) return;
+      window.opener.postMessage({ type: 'EXAMCOMPASS_AUTH_REQUEST', nonce }, departmentOrigin);
+    };
     request();
-    const retry = setInterval(request, 350);
-    const timeout = setTimeout(() => finish(false), 12000);
+    const retryTimer = setInterval(request, 300);
+    const timeoutTimer = setTimeout(() => finish(''), 12000);
   });
 })();
 
@@ -1153,6 +1170,11 @@ function authHeaders(json = false) {
 
 async function fetchCurrentUser() {
   try {
+    const handoffToken = await uploaderAuthReady;
+    if (!handoffToken) {
+      console.error('Uploader authentication handoff failed: no department session token was received.');
+      return null;
+    }
     const avatarEl = document.getElementById('user-avatar');
     const nameEl = document.getElementById('user-fullname');
     const roleEl = document.getElementById('user-role');
@@ -2877,8 +2899,7 @@ window.showEditModalTheory = async function(id) {
 /* ==========================================================================
    INITIALIZATION ON LOAD
    ========================================================================== */
-document.addEventListener("DOMContentLoaded", async () => {
-  await departmentAuthReady;
+document.addEventListener("DOMContentLoaded", () => {
   fetchCurrentUser();
   initQuillEditors();
   addRubricBucket(10, "Full Answer", 1, "");
