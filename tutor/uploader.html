@@ -1111,36 +1111,34 @@ function renderCardSkeletons(count = 3) {
   return html;
 }
 
+/* ==========================================================================\n   DEPARTMENT PORTAL SESSION HANDOFF\n   The uploader is hosted on a different origin, so it cannot read the\n   department portal's localStorage directly. Receive the token from the\n   authenticated opener before making any authenticated API requests.\n   ========================================================================== */
+let departmentAuthReady = Promise.resolve(false);
+(function receiveDepartmentPortalSession(){
+  const match = location.hash.match(/(?:^#|&)department-auth=([^&]+)/);
+  if (!match || !window.opener) return;
+  const nonce = decodeURIComponent(match[1]);
+  departmentAuthReady = new Promise(resolve => {
+    let settled = false;
+    const finish = value => { if (settled) return; settled = true; clearInterval(retry); clearTimeout(timeout); window.removeEventListener('message', onMessage); resolve(value); };
+    const onMessage = event => {
+      if (event.origin !== 'https://examguard.com.ng' || event.source !== window.opener) return;
+      const message = event.data || {};
+      if (message.type !== 'EXAMCOMPASS_AUTH_RESPONSE' || message.nonce !== nonce || typeof message.token !== 'string' || !message.token.trim()) return;
+      localStorage.setItem('token', message.token);
+      history.replaceState(null, '', location.pathname + location.search);
+      finish(true);
+    };
+    window.addEventListener('message', onMessage);
+    const request = () => { try { window.opener.postMessage({type:'EXAMCOMPASS_AUTH_REQUEST', nonce}, 'https://examguard.com.ng'); } catch (_) {} };
+    request();
+    const retry = setInterval(request, 350);
+    const timeout = setTimeout(() => finish(false), 12000);
+  });
+})();
+
 /* ==========================================================================
    AUTHENTICATION & API HELPERS
    ========================================================================== */
-// Department portals run on a subdomain, while this uploader runs on the root
-// domain. localStorage is origin-scoped, so receive the session explicitly.
-const EXAMCOMPASS_DEPARTMENT_AUTH = (() => {
-  const expectedNonce = new URLSearchParams(location.hash.replace(/^#/, '')).get('ec-auth');
-  let settled = false;
-  let resolveReady;
-  const ready = new Promise(resolve => { resolveReady = resolve; });
-  const finish = value => { if (settled) return; settled = true; resolveReady(value); };
-  if (!expectedNonce || !window.opener) { finish(false); return { ready }; }
-
-  const onMessage = event => {
-    if (event.origin !== 'https://examguard.com.ng' && !/\\.examguard\\.com\\.ng$/.test(new URL(event.origin).hostname)) return;
-    if (event.source !== window.opener) return;
-    const message = event.data || {};
-    if (message.type === 'EXAMCOMPASS_AUTH_RESPONSE' && message.nonce === expectedNonce && typeof message.token === 'string' && message.token.trim()) {
-      localStorage.setItem('token', message.token.trim());
-      window.removeEventListener('message', onMessage);
-      history.replaceState(null, '', location.pathname + location.search);
-      finish(true);
-    }
-  };
-  window.addEventListener('message', onMessage);
-  window.opener.postMessage({ type: 'EXAMCOMPASS_AUTH_REQUEST', nonce: expectedNonce }, '*');
-  setTimeout(() => { window.removeEventListener('message', onMessage); finish(false); }, 12000);
-  return { ready };
-})();
-
 function authHeaders(json = false) {
   const token = localStorage.getItem("token");
   const headers = {};
@@ -2880,8 +2878,8 @@ window.showEditModalTheory = async function(id) {
    INITIALIZATION ON LOAD
    ========================================================================== */
 document.addEventListener("DOMContentLoaded", async () => {
-  await EXAMCOMPASS_DEPARTMENT_AUTH.ready;
-  await fetchCurrentUser();
+  await departmentAuthReady;
+  fetchCurrentUser();
   initQuillEditors();
   addRubricBucket(10, "Full Answer", 1, "");
 
