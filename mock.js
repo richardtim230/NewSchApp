@@ -39,10 +39,18 @@ function handleAuthSuccess(defaultUrl = "loader") {
     sessionStorage.removeItem("authRedirect");
 
     if (redirectTo) {
-        window.location.href = decodeURIComponent(redirectTo);
-    } else {
-        window.location.href = defaultUrl;
+        try {
+            const target = new URL(redirectTo, window.location.origin);
+            // Only allow same-origin return paths; never turn login into an open redirect.
+            if (target.origin === window.location.origin) {
+                window.location.replace(target.href);
+                return;
+            }
+        } catch (error) {
+            console.warn("Ignoring invalid post-login redirect:", error);
+        }
     }
+    window.location.href = defaultUrl;
 }
 
 const facultySelect = document.getElementById('reg-faculty');
