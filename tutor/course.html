@@ -408,6 +408,25 @@
 @media (min-width:1024px) {
   .modal { width: min(95vw, 960px); } /* increase max width from 700px to 960px */
 }
+
+        /* Assignment modal: compact frame with independently scrolling form content. */
+        #createAssignmentModal .modal,
+        #questionEditorModal .modal { max-height: 78vh; min-height: 0; }
+        #createAssignmentModal .modal-header,
+        #questionEditorModal .modal-header { position: sticky; top: 0; z-index: 2; background: #fff; padding: 18px 22px; }
+        #createAssignmentModal .modal-body,
+        #questionEditorModal .modal-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; padding: 20px 22px; }
+        #createAssignmentModal .modal-footer,
+        #questionEditorModal .modal-footer { position: sticky; bottom: 0; z-index: 2; padding: 14px 22px; }
+        .field-help { margin: -4px 0 10px; color: #64748b; font-size: 12px; line-height: 1.55; }
+        #createAssignmentModal .form-group { margin-bottom: 16px; }
+        #createAssignmentModal .form-group label { margin-bottom: 7px; }
+        @media (max-width: 640px) {
+            #createAssignmentModal .modal, #questionEditorModal .modal { max-height: 84vh; border-radius: 18px; }
+            #createAssignmentModal .modal-header, #questionEditorModal .modal-header { padding: 16px; }
+            #createAssignmentModal .modal-body, #questionEditorModal .modal-body { padding: 16px; }
+            #createAssignmentModal .modal-footer, #questionEditorModal .modal-footer { padding: 12px 16px; }
+        }
     </style>
 </head>
 <body class="bg-brand-light text-slate-800 font-sans antialiased">
@@ -810,7 +829,8 @@
                     </div>
 
                     <div class="form-group">
-                        <label>Question / Task Description <span class="text-red-500">*</span></label>
+                        <label>Question or Assignment Overview</label>
+                        <p class="field-help">Describe the topic, purpose, and expected result. This is the background information, not the steps students must follow.</p>
                         <div id="qEditorDescriptionEditor" class="quill-editor"></div>
                     </div>
 
@@ -838,7 +858,8 @@
                     <h3 class="text-sm font-bold text-slate-900 mb-4 pb-2 border-b border-slate-200">Instructions & Guidelines</h3>
                     
                     <div class="form-group">
-                        <label>Instructions / Resource Guidelines</label>
+                        <label>Instructions for Students</label>
+                        <p class="field-help">List the exact tasks, steps, submission format, deadline requirements, and any rules students must follow.</p>
                         <div id="qEditorInstructionsEditor" class="quill-editor"></div>
                     </div>
 
@@ -964,7 +985,7 @@
                 <div class="modal-icon bg-purple-50 text-purple-600"><i class="ph ph-clipboard-text"></i></div>
                 <div>
                     <h2 id="createAsTitle">Create New Assignment</h2>
-                    <p>Deploy assignment requirements token to enrolled list with rich text & media</p>
+                    <p>Create an assignment for students enrolled in this course.</p>
                 </div>
             </div>
             <button onclick="closeModal('createAssignmentModal')" class="close-modal"><i class="ph ph-x"></i></button>
@@ -979,20 +1000,22 @@
 
                 <!-- Description with Quill -->
                 <div class="form-group">
-                    <label>Description</label>
+                    <label>Assignment Overview</label>
+                    <p class="field-help">Explain what the assignment is about, its purpose, and what students are expected to produce.</p>
                     <div id="asDescriptionEditor" class="quill-editor"></div>
                     <input id="asDescriptionHidden" type="hidden">
                 </div>
 
                 <!-- Due Date -->
                 <div class="form-group">
-                    <label>Submission Deadline Date & Time</label>
+                    <label>Submission Deadline</label>
                     <input id="asDue" type="datetime-local" required>
                 </div>
 
                 <!-- Instructions with Quill -->
                 <div class="form-group">
-                    <label>Instructions & Resource Guidelines</label>
+                    <label>Student Instructions</label>
+                    <p class="field-help">Give students the exact steps to follow, formatting or submission rules, required materials, and any restrictions. This is the content students will see when they open the assignment.</p>
                     <div id="asInstructionsEditor" class="quill-editor"></div>
                     <input id="asInstructionsHidden" type="hidden">
                 </div>
@@ -1005,7 +1028,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" onclick="closeModal('createAssignmentModal')" class="btn btn-secondary">Cancel</button>
-                <button type="submit" class="btn btn-primary">Deploy Assignment Track</button>
+                <button type="submit" class="btn btn-primary">Create Assignment</button>
             </div>
         </form>
     </div>
@@ -2052,7 +2075,7 @@ function renderAssignmentsGrid() {
         const created = q.createdAt ? new Date(q.createdAt).toLocaleDateString() : '—';
         const dueDate = q.dueDate ? new Date(q.dueDate).toLocaleDateString() : '—';
         
-        const instructions = q.instructions || q.description || 'No instructions provided';
+        const instructions = q.instructions || 'No instructions provided';
         const instructionsPreview = stripHtml(instructions).substring(0, 120) + (stripHtml(instructions).length > 120 ? '...' : '');
         
         const questionId = q._id || q.id || '';
@@ -2337,124 +2360,73 @@ let questionEditorQuills = {};
 
 function openQuestionEditor(id) {
     currentEditingQuestionId = id;
-    const question = pageState.questions.find(q => q._id === id || q.id === id);
-    
+    const question = (pageState.questions || []).find(q => String(q._id || q.id) === String(id));
     if (!question) {
-        showStatus('Question not found', 'error');
+        showStatus('Assignment could not be found. Refresh the list and try again.', 'error');
         return;
     }
 
-    // Initialize Quill editors if not already done
     initializeQuestionEditors();
+    const setEditorHtml = (editor, value) => {
+        if (!editor) return;
+        editor.setText('');
+        if (value && String(value).trim()) editor.clipboard.dangerouslyPasteHTML(String(value));
+    };
 
-    // Populate form fields
-    document.getElementById('qEditorTitle').value = question.title || question.question || '';
-    document.getElementById('qEditorType').value = question.type || 'multiple_choice';
-    document.getElementById('qEditorMaxScore').value = question.maxScore || 100;
-    
-    if (question.dueDate) {
-        const date = new Date(question.dueDate);
-        document.getElementById('qEditorDueDate').value = date.toISOString().slice(0, 16);
-    }
+    document.getElementById('qEditorTitle').value = question.title || question.question || question.text || '';
+    document.getElementById('qEditorType').value = question.type || 'assignment';
+    document.getElementById('qEditorMaxScore').value = question.maxScore ?? 100;
+    document.getElementById('qEditorDueDate').value = question.dueDate
+        ? new Date(question.dueDate).toISOString().slice(0, 16) : '';
 
-    // Set editor content
-    if (questionEditorQuills.description) {
-        questionEditorQuills.description.root.innerHTML = question.description || '';
-    }
-    
-    if (questionEditorQuills.instructions) {
-        questionEditorQuills.instructions.root.innerHTML = question.instructions || '';
-    }
-    
-    if (questionEditorQuills.answer) {
-        questionEditorQuills.answer.root.innerHTML = question.answer || '';
-    }
-    
-    if (questionEditorQuills.explanation) {
-        questionEditorQuills.explanation.root.innerHTML = question.explanation || '';
-    }
+    setEditorHtml(questionEditorQuills.description, question.description || '');
+    setEditorHtml(questionEditorQuills.instructions, question.instructions || '');
+    setEditorHtml(questionEditorQuills.answer, question.answer || '');
+    setEditorHtml(questionEditorQuills.explanation, question.explanation || '');
 
-    // Handle image
-    if (question.questionImage) {
-        document.getElementById('qEditorImagePreview').src = question.questionImage;
-        document.getElementById('qEditorImagePreview').classList.remove('hidden');
-    } else {
-        document.getElementById('qEditorImagePreview').classList.add('hidden');
-    }
+    const preview = document.getElementById('qEditorImagePreview');
+    preview.src = question.questionImage || '';
+    preview.classList.toggle('hidden', !question.questionImage);
+    document.getElementById('qEditorImageFile').value = '';
 
-    // Populate options
     populateOptionsEditor(question.options || []);
-
-    // Update modal title
-    document.getElementById('questionEditorTitle').innerText = 'Edit ' + (question.title || 'Question');
-    document.getElementById('questionEditorSubtitle').innerText = 'ID: ' + id;
-
-    // Show/hide options section based on type
-    const type = question.type || 'multiple_choice';
-    document.getElementById('optionsSection').style.display = 
-        ['multiple_choice', 'true_false'].includes(type) ? 'block' : 'none';
-
+    const isAssignment = (question.type || '').toLowerCase() === 'assignment';
+    document.getElementById('questionEditorTitle').innerText = isAssignment ? 'Edit Assignment' : 'Edit Question';
+    document.getElementById('questionEditorSubtitle').innerText = 'Update the saved details below.';
+    document.getElementById('optionsSection').style.display = ['multiple_choice', 'true_false'].includes(question.type) ? 'block' : 'none';
+    document.querySelector('#questionEditorForm label[for="qEditorAnswerEditor"]');
     openModal('questionEditorModal');
 }
 
 function initializeQuestionEditors() {
-    if (questionEditorQuills.description) return;
-
-    questionEditorQuills.description = new Quill('#qEditorDescriptionEditor', {
-        theme: 'snow',
-        placeholder: 'Enter the question or assignment description...',
-        modules: {
-            toolbar: [
-                [{ 'header': [1, 2, 3, false] }],
-                ['bold', 'italic', 'underline', 'strike'],
-                [{ 'list': 'ordered'}, { 'list': 'bullet' }],
-                ['blockquote', 'code-block'],
-                ['link', 'image'],
-                ['clean']
-            ]
-        }
-    });
-
-    questionEditorQuills.instructions = new Quill('#qEditorInstructionsEditor', {
-        theme: 'snow',
-        placeholder: 'Enter instructions and guidelines...',
-        modules: {
-            toolbar: [
-                [{ 'header': [1, 2, false] }],
-                ['bold', 'italic', 'underline'],
-                [{ 'list': 'ordered'}, { 'list': 'bullet' }],
-                ['link'],
-                ['clean']
-            ]
-        }
-    });
-
-    questionEditorQuills.answer = new Quill('#qEditorAnswerEditor', {
-        theme: 'snow',
-        placeholder: 'Enter the correct answer or answer key...',
-        modules: {
-            toolbar: [
-                [{ 'header': [1, 2, false] }],
-                ['bold', 'italic', 'underline'],
-                [{ 'list': 'ordered'}, { 'list': 'bullet' }],
-                ['clean']
-            ]
-        }
-    });
-
-    questionEditorQuills.explanation = new Quill('#qEditorExplanationEditor', {
-        theme: 'snow',
-        placeholder: 'Provide explanation or solution steps...',
-        modules: {
-            toolbar: [
-                [{ 'header': [1, 2, false] }],
-                ['bold', 'italic', 'underline'],
-                [{ 'list': 'ordered'}, { 'list': 'bullet' }],
-                ['link'],
-                ['clean']
-            ]
-        }
-    });
+    if (!questionEditorQuills.description) {
+        questionEditorQuills.description = new Quill('#qEditorDescriptionEditor', {
+            theme: 'snow',
+            placeholder: 'Describe the assignment topic, purpose, and expected outcome.',
+            modules: { toolbar: [[{ header: [1, 2, 3, false] }], ['bold', 'italic', 'underline', 'strike'], [{ list: 'ordered' }, { list: 'bullet' }], ['blockquote', 'code-block'], ['link', 'image'], ['clean']] }
+        });
+    }
+    if (!questionEditorQuills.instructions) {
+        questionEditorQuills.instructions = new Quill('#qEditorInstructionsEditor', {
+            theme: 'snow',
+            placeholder: 'Enter the steps, submission requirements, formatting rules, and other directions for students.',
+            modules: { toolbar: [[{ header: [1, 2, false] }], ['bold', 'italic', 'underline'], [{ list: 'ordered' }, { list: 'bullet' }], ['link'], ['clean']] }
+        });
+    }
+    if (!questionEditorQuills.answer) {
+        questionEditorQuills.answer = new Quill('#qEditorAnswerEditor', {
+            theme: 'snow',
+            placeholder: 'Enter the correct answer or answer key (for questions).',
+            modules: { toolbar: [[{ header: [1, 2, false] }], ['bold', 'italic', 'underline'], [{ list: 'ordered' }, { list: 'bullet' }], ['clean']] }
+        });
+    }
+    if (!questionEditorQuills.explanation) {
+        questionEditorQuills.explanation = new Quill('#qEditorExplanationEditor', {
+            theme: 'snow',
+            placeholder: 'Provide an explanation or solution steps (optional).',
+            modules: { toolbar: [[{ header: [1, 2, false] }], ['bold', 'italic', 'underline'], [{ list: 'ordered' }, { list: 'bullet' }], ['link'], ['clean']] }
+        });
+    }
 }
 
 function populateOptionsEditor(options) {
@@ -2539,8 +2511,8 @@ function handleSaveQuestion(e) {
     const maxScore = parseInt(document.getElementById('qEditorMaxScore').value);
     const dueDate = document.getElementById('qEditorDueDate').value;
 
-    if (!title || !answer) {
-        showStatus('Please fill in title and answer', 'error');
+    if (!title || (type !== 'assignment' && !stripHtml(answer).trim())) {
+        showStatus(type === 'assignment' ? 'Please enter an assignment title.' : 'Please enter a title and answer.', 'error');
         return;
     }
 
@@ -2735,7 +2707,7 @@ function initializeAssignmentQuillEditors() {
     if (!window.asDescriptionQuill) {
         window.asDescriptionQuill = new Quill('#asDescriptionEditor', {
             theme: 'snow',
-            placeholder: 'Brief description of the assignment (optional)',
+            placeholder: 'Summarise the task, its purpose, and the expected outcome.',
             modules: {
                 toolbar: [
                     [{ 'header': [1, 2, 3, false] }],
@@ -2755,7 +2727,7 @@ function initializeAssignmentQuillEditors() {
     if (!window.asInstructionsQuill) {
         window.asInstructionsQuill = new Quill('#asInstructionsEditor', {
             theme: 'snow',
-            placeholder: 'Provide specific operational step instructions explicitly...',
+            placeholder: '1. What students should do\n2. How to complete the task\n3. How and where to submit',
             modules: {
                 toolbar: [
                     [{ 'header': [1, 2, 3, false] }],
