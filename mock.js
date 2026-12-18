@@ -53,69 +53,121 @@ function handleAuthSuccess(defaultUrl = "loader") {
     window.location.href = defaultUrl;
 }
 
+const institutionSelect = document.getElementById('reg-institution');
 const facultySelect = document.getElementById('reg-faculty');
 const deptSelect = document.getElementById('reg-department');
+let institutionList = [];
 let facultyList = [];
 let departmentList = [];
+const ACADEMIC_API_BASE = 'https://examguide.onrender.com/api';
 
-// Helper: show a loading spinner inside a <select>
 function showSelectSpinner(selectElem, text = "Loading...") {
     if (!selectElem) return;
     selectElem.innerHTML = `<option value="" disabled selected>${text} &#x21bb;</option>`;
     selectElem.disabled = true;
 }
 
-// Fetch faculties on page load
-async function fetchFaculties() {
-    if (!facultySelect) return;
-    showSelectSpinner(facultySelect, "Loading faculties");
+function resetSelect(selectElem, label, disabled = true) {
+    if (!selectElem) return;
+    selectElem.innerHTML = `<option value="">${label}</option>`;
+    selectElem.disabled = disabled;
+}
+
+async function fetchInstitutions(selectElem = institutionSelect) {
+    if (!selectElem) return [];
+    showSelectSpinner(selectElem, 'Loading institutions');
+    try {
+        const response = await fetch(`${ACADEMIC_API_BASE}/institutions`);
+        if (!response.ok) throw new Error('Institution request failed');
+        const institutions = await response.json();
+        if (!Array.isArray(institutions)) throw new Error('Invalid institution response');
+        institutionList = institutions;
+        selectElem.innerHTML = '<option value="">Select Institution</option>';
+        institutions.forEach(institution => {
+            const option = document.createElement('option');
+            option.value = institution._id;
+            option.textContent = institution.name + (institution.abbreviation ? ` (${institution.abbreviation})` : '');
+            selectElem.appendChild(option);
+        });
+        selectElem.disabled = false;
+        return institutions;
+    } catch (error) {
+        console.error('Institution loading error:', error);
+        selectElem.innerHTML = '<option value="" disabled selected>Unable to load institutions</option>';
+        selectElem.disabled = true;
+        return [];
+    }
+}
+
+async function fetchFaculties(institutionId, selectElem = facultySelect) {
+    if (!selectElem) return [];
     facultyList = [];
+    resetSelect(selectElem, institutionId ? 'Loading faculties...' : 'Select institution first', true);
+    if (!institutionId) return [];
     try {
-        const res = await fetch('https://examguide.onrender.com/api/faculties');
-        facultyList = await res.json();
-        facultySelect.innerHTML = `<option value="">Select Faculty</option>`;
-        facultyList.forEach(fac => {
-            const opt = document.createElement("option");
-            opt.value = fac._id;
-            opt.textContent = fac.name;
-            facultySelect.appendChild(opt);
+        const response = await fetch(`${ACADEMIC_API_BASE}/faculties?institution=${encodeURIComponent(institutionId)}`);
+        if (!response.ok) throw new Error('Faculty request failed');
+        const faculties = await response.json();
+        if (!Array.isArray(faculties)) throw new Error('Invalid faculty response');
+        facultyList = faculties;
+        selectElem.innerHTML = '<option value="">Select Faculty</option>';
+        faculties.forEach(faculty => {
+            const option = document.createElement('option');
+            option.value = faculty._id;
+            option.textContent = faculty.name;
+            selectElem.appendChild(option);
         });
-        facultySelect.disabled = false;
-    } catch (err) {
-        facultySelect.innerHTML = `<option value="" disabled selected>Error loading faculties</option>`;
-        facultySelect.disabled = true;
+        selectElem.disabled = false;
+        if (!faculties.length) selectElem.innerHTML = '<option value="">No faculties available for this institution</option>';
+        return faculties;
+    } catch (error) {
+        console.error('Faculty loading error:', error);
+        selectElem.innerHTML = '<option value="" disabled selected>Unable to load faculties</option>';
+        selectElem.disabled = true;
+        return [];
     }
 }
 
-async function fetchDepartments(facultyId) {
-    if (!deptSelect) return;
-    showSelectSpinner(deptSelect, "Loading departments");
+async function fetchDepartments(institutionId, facultyId, selectElem = deptSelect) {
+    if (!selectElem) return [];
     departmentList = [];
-    if (!facultyId) {
-        deptSelect.innerHTML = `<option value="">Select Department</option>`;
-        deptSelect.disabled = true;
-        return;
-    }
+    resetSelect(selectElem, facultyId ? 'Loading departments...' : 'Select faculty first', true);
+    if (!institutionId || !facultyId) return [];
     try {
-        const res = await fetch(`https://examguide.onrender.com/api/departments?faculty=${facultyId}`);
-        departmentList = await res.json();
-        deptSelect.innerHTML = `<option value="">Select Department</option>`;
-        departmentList.forEach(dept => {
-            const opt = document.createElement("option");
-            opt.value = dept._id;
-            opt.textContent = dept.name;
-            deptSelect.appendChild(opt);
+        const query = new URLSearchParams({ institution: institutionId, faculty: facultyId });
+        const response = await fetch(`${ACADEMIC_API_BASE}/departments?${query.toString()}`);
+        if (!response.ok) throw new Error('Department request failed');
+        const departments = await response.json();
+        if (!Array.isArray(departments)) throw new Error('Invalid department response');
+        departmentList = departments;
+        selectElem.innerHTML = '<option value="">Select Department</option>';
+        departments.forEach(department => {
+            const option = document.createElement('option');
+            option.value = department._id;
+            option.textContent = department.name;
+            selectElem.appendChild(option);
         });
-        deptSelect.disabled = false;
-    } catch (err) {
-        deptSelect.innerHTML = `<option value="" disabled selected>Error loading departments</option>`;
-        deptSelect.disabled = true;
+        selectElem.disabled = false;
+        if (!departments.length) selectElem.innerHTML = '<option value="">No departments available for this faculty</option>';
+        return departments;
+    } catch (error) {
+        console.error('Department loading error:', error);
+        selectElem.innerHTML = '<option value="" disabled selected>Unable to load departments</option>';
+        selectElem.disabled = true;
+        return [];
     }
 }
 
+if (institutionSelect) {
+    institutionSelect.addEventListener('change', async function() {
+        resetSelect(facultySelect, 'Loading faculties...', true);
+        resetSelect(deptSelect, 'Select faculty first', true);
+        await fetchFaculties(this.value);
+    });
+}
 if (facultySelect) {
     facultySelect.addEventListener('change', function() {
-        fetchDepartments(this.value);
+        fetchDepartments(institutionSelect?.value, this.value);
     });
 }
 
@@ -128,11 +180,9 @@ const forms = {
 const messageBox = document.getElementById('messageBox');
 
 function initApp() {
-    fetchFaculties();
-    if (deptSelect) {
-        showSelectSpinner(deptSelect, "Select faculty first");
-        deptSelect.disabled = true;
-    }
+    fetchInstitutions();
+    resetSelect(facultySelect, "Select institution first", true);
+    resetSelect(deptSelect, "Select faculty first", true);
 
     const urlRef = getQueryParam('ref');
     const tabParam = getQueryParam('tab');
@@ -429,7 +479,7 @@ if (forms.register) {
         const level = document.getElementById('reg-level').value;
         const phone = document.getElementById('reg-phone').value.trim();
 
-        const institutionId = document.getElementById('reg-institution') ? document.getElementById('reg-institution').value : "OAU";
+        const institutionId = document.getElementById('reg-institution')?.value || "";
         const userType = document.getElementById('reg-user-type') ? document.getElementById('reg-user-type').value : "student";
 
         const manualReferral = document.getElementById('reg-referral')?.value.trim() || "";
@@ -443,7 +493,7 @@ if (forms.register) {
             ? document.querySelector(`#reg-department option[value="${departmentId}"]`)?.textContent || ""
             : "";
 
-        const institutionText = institutionId || "OAU";
+        const institutionText = institutionSelect?.selectedOptions[0]?.textContent || "";
 
         const userTypeText = userType
             ? (document.querySelector(`#reg-user-type option[value="${userType}"]`)?.textContent || userType)
@@ -660,23 +710,9 @@ function getGoogleCredentialProfile(credential) {
 }
 
 async function showGoogleRegistrationModal(googleEmail = "", suggestedName = "", googlePicture = "") {
-    let faculties = [];
-    try {
-        const res = await fetch(`${GOOGLE_API_BASE}/faculties`);
-        if (!res.ok) throw new Error("Could not load faculties.");
-        faculties = await res.json();
-        if (!Array.isArray(faculties)) faculties = [];
-    } catch (e) {
-        throw new Error("Could not load the faculty list. Please refresh and try again.");
-    }
-
-    const facultyOptions = faculties.map(f =>
-        `<option value="${googleEscape(f._id)}">${googleEscape(f.name)}</option>`
-    ).join("");
     const avatar = googlePicture
         ? `<img class="google-reg-avatar" src="${googleEscape(googlePicture)}" alt="Google profile picture" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
         : `<div class="google-reg-avatar-fallback"><i class="bi bi-person-fill"></i></div>`;
-
     openModal(`
         <div class="google-registration-shell">
             <div class="google-reg-heading">
@@ -696,10 +732,13 @@ async function showGoogleRegistrationModal(googleEmail = "", suggestedName = "",
                     <input id="googleRegEmail" type="email" value="${googleEscape(googleEmail)}" readonly autocomplete="email">
                 </div>
                 <div class="google-reg-section-title">Academic information</div>
-                <input id="googleRegInstitution" type="hidden" value="OAU">
+                <div class="form-group">
+                    <label for="googleRegInstitution">Institution</label>
+                    <select id="googleRegInstitution" required><option value="">Loading institutions...</option></select>
+                </div>
                 <div class="form-group">
                     <label for="googleRegFaculty">Faculty</label>
-                    <select id="googleRegFaculty" required><option value="">Select Faculty</option>${facultyOptions}</select>
+                    <select id="googleRegFaculty" required disabled><option value="">Select institution first</option></select>
                 </div>
                 <div class="form-group">
                     <label for="googleRegDepartment">Department</label>
@@ -745,26 +784,20 @@ async function showGoogleRegistrationModal(googleEmail = "", suggestedName = "",
         </div>
     `, true);
 
+    const institutionEl = document.getElementById("googleRegInstitution");
     const facultyEl = document.getElementById("googleRegFaculty");
     const departmentEl = document.getElementById("googleRegDepartment");
+    await fetchInstitutions(institutionEl);
+    resetSelect(facultyEl, "Select institution first", true);
+    resetSelect(departmentEl, "Select faculty first", true);
+
+    institutionEl.addEventListener("change", async () => {
+        resetSelect(facultyEl, "Loading faculties...", true);
+        resetSelect(departmentEl, "Select faculty first", true);
+        await fetchFaculties(institutionEl.value, facultyEl);
+    });
     facultyEl.addEventListener("change", async () => {
-        departmentEl.disabled = true;
-        departmentEl.innerHTML = '<option value="">Loading departments...</option>';
-        try {
-            const res = await fetch(`${GOOGLE_API_BASE}/departments?faculty=${encodeURIComponent(facultyEl.value)}`);
-            if (!res.ok) throw new Error("Department request failed");
-            const departments = await res.json();
-            departmentEl.innerHTML = '<option value="">Select Department</option>';
-            (Array.isArray(departments) ? departments : []).forEach(dept => {
-                const option = document.createElement("option");
-                option.value = dept._id;
-                option.textContent = dept.name;
-                departmentEl.appendChild(option);
-            });
-            departmentEl.disabled = false;
-        } catch (e) {
-            departmentEl.innerHTML = '<option value="">Could not load departments</option>';
-        }
+        await fetchDepartments(institutionEl.value, facultyEl.value, departmentEl);
     });
 
     document.getElementById("googleRegCancel").addEventListener("click", () => {
@@ -779,13 +812,13 @@ async function showGoogleRegistrationModal(googleEmail = "", suggestedName = "",
             fullname: document.getElementById("googleRegFullname").value.trim(),
             faculty: facultyEl.value,
             department: departmentEl.value,
-            institution: document.getElementById("googleRegInstitution").value,
+            institution: institutionEl.value,
             userType: document.getElementById("googleRegUserType").value,
             level: document.getElementById("googleRegLevel").value,
             phone: document.getElementById("googleRegPhone").value.trim(),
             ref: document.getElementById("googleRegReferral").value.trim()
         };
-        if (!details.fullname || !details.faculty || !details.department || !details.userType || !details.level || !details.phone) {
+        if (!details.fullname || !details.institution || !details.faculty || !details.department || !details.userType || !details.level || !details.phone) {
             showStatusModal("error", "Missing Information", "Please complete all required registration fields.", true);
             return;
         }
