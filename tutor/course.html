@@ -2215,7 +2215,9 @@ async function deleteAssignmentQuestion(questionId) {
             return;
         }
         showStatus(data.message || 'Assignment deleted successfully', 'success');
-        await loadQuestionsForCourse(getCourseId(pageState.selectedCourse));
+        loadQuestionsForCourse(getCourseId(pageState.selectedCourse))
+            .then(() => renderAssignmentsGrid())
+            .catch(refreshError => console.warn('Could not refresh assignment list after save:', refreshError));
         renderAssignmentsGrid();
     } catch (err) {
         console.error("deleteAssignmentQuestion error:", err);
@@ -2416,7 +2418,7 @@ async function openQuestionEditor(id) {
     // the full description, instructions, answer and other editor values.
     let question = cachedQuestion;
     try {
-        const detailResponse = await fetchJSON(`/api/questions/${encodeURIComponent(id)}`);
+        const detailResponse = await fetchJSON(`/api/lecturer/questions/${encodeURIComponent(id)}`);
         const detail = detailResponse?.question || detailResponse?.data?.question || detailResponse?.data || detailResponse;
         if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
             question = { ...cachedQuestion, ...detail };
@@ -2632,7 +2634,7 @@ function handleSaveQuestion(e) {
     }
 
     const endpoint = currentEditingQuestionId 
-        ? `${API_BASE}/api/questions/${currentEditingQuestionId}`
+        ? `${API_BASE}/api/lecturer/questions/${currentEditingQuestionId}`
         : `${API_BASE}/api/courses/${pageState.selectedCourse._id}/questions`;
 
     const method = currentEditingQuestionId ? 'PUT' : 'POST';
@@ -2661,6 +2663,9 @@ function handleSaveQuestion(e) {
             pageState.questions.push(data.question || data.data);
         }
 
+        loadQuestionsForCourse(getCourseId(pageState.selectedCourse))
+            .then(() => renderAssignmentsGrid())
+            .catch(refreshError => console.warn('Could not refresh assignment list after save:', refreshError));
         renderAssignmentsGrid();
         closeModal('questionEditorModal');
         document.getElementById('questionEditorForm').reset();
@@ -2731,7 +2736,7 @@ function deleteAssignmentQuestion(id) {
     btn.disabled = true;
     btn.innerHTML = '<i class="ph ph-spinner animate-spin mr-1"></i>Deleting...';
 
-    fetch(`${API_BASE}/api/questions/${id}`, {
+    fetch(`${API_BASE}/api/lecturer/questions/${id}`, {
         method: 'DELETE',
         headers: {
             'Authorization': `Bearer ${token}`
