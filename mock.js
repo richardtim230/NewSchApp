@@ -85,7 +85,11 @@ async function fetchInstitutions(selectElem = institutionSelect) {
         selectElem.innerHTML = '<option value="">Select Institution</option>';
         institutions.forEach(institution => {
             const option = document.createElement('option');
-            option.value = institution._id;
+            // Institution schema serializes MongoDB _id as `id` in its JSON response.
+            // Keep _id as a fallback for environments that return the raw MongoDB field.
+            const institutionId = institution.id || institution._id;
+            if (!institutionId) return;
+            option.value = institutionId;
             option.textContent = institution.name + (institution.abbreviation ? ` (${institution.abbreviation})` : '');
             selectElem.appendChild(option);
         });
@@ -106,7 +110,10 @@ async function fetchFaculties(institutionId, selectElem = facultySelect) {
     if (!institutionId) return [];
     try {
         const response = await fetch(`${ACADEMIC_API_BASE}/faculties?institution=${encodeURIComponent(institutionId)}`);
-        if (!response.ok) throw new Error('Faculty request failed');
+        if (!response.ok) {
+            const errorBody = await response.json().catch(() => ({}));
+            throw new Error(errorBody.message || `Faculty request failed (${response.status})`);
+        }
         const faculties = await response.json();
         if (!Array.isArray(faculties)) throw new Error('Invalid faculty response');
         facultyList = faculties;
@@ -121,8 +128,12 @@ async function fetchFaculties(institutionId, selectElem = facultySelect) {
         if (!faculties.length) selectElem.innerHTML = '<option value="">No faculties available for this institution</option>';
         return faculties;
     } catch (error) {
-        console.error('Faculty loading error:', error);
-        selectElem.innerHTML = '<option value="" disabled selected>Unable to load faculties</option>';
+        console.error('Faculty loading error:', {
+            institutionId,
+            endpoint: `${ACADEMIC_API_BASE}/faculties?institution=${encodeURIComponent(institutionId)}`,
+            error
+        });
+        selectElem.innerHTML = '<option value="" disabled selected>Unable to load faculties — please retry</option>';
         selectElem.disabled = true;
         return [];
     }
