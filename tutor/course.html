@@ -1749,20 +1749,20 @@ setInterval(() => {
         }
         
         pageState.questions = questions.map(q => ({
+            ...q,
             _id: q._id || q.id,
             id: q._id || q.id,
-            title: q.title || q.question || q.text || '',
-            question: q.question || q.title || q.text || '',
-            text: q.text || q.question || q.title || '',
-            description: q.description || q.instructions || '',
-            instructions: q.instructions || q.description || '',
-            dueDate: q.dueDate || q.due_date || null,
+            title: q.title ?? q.question ?? q.text ?? '',
+            question: q.question ?? q.title ?? q.text ?? '',
+            text: q.text ?? q.question ?? q.title ?? '',
+            description: q.description ?? q.overview ?? q.assignmentDescription ?? '',
+            instructions: q.instructions ?? q.instruction ?? q.guidelines ?? '',
+            dueDate: q.dueDate ?? q.due_date ?? null,
             type: q.type || 'multiple_choice',
             options: Array.isArray(q.options) ? q.options : [],
-            answer: q.answer || q.correctAnswer || '',
-            maxScore: q.maxScore || q.max_score || 100,
-            createdAt: q.createdAt || q.created_at || new Date().toISOString(),
-            ...q
+            answer: q.answer ?? q.correctAnswer ?? q.answerKey ?? '',
+            maxScore: q.maxScore ?? q.max_score ?? 100,
+            createdAt: q.createdAt || q.created_at || new Date().toISOString()
         }));
         
         renderAssignmentsGrid();
@@ -2403,43 +2403,78 @@ async function unenrollStudent(studentId) {
         let currentEditingQuestionId = null;
 let questionEditorQuills = {};
 
-function openQuestionEditor(id) {
+async function openQuestionEditor(id) {
     currentEditingQuestionId = id;
-    const question = (pageState.questions || []).find(q => String(q._id || q.id) === String(id));
-    if (!question) {
+    const cachedQuestion = (pageState.questions || []).find(q => String(q._id || q.id) === String(id));
+    if (!cachedQuestion) {
         showStatus('Assignment could not be found. Refresh the list and try again.', 'error');
         return;
+    }
+
+    // Fetch the complete saved record before opening the editor. List endpoints
+    // sometimes return summary fields only, while the detail endpoint returns
+    // the full description, instructions, answer and other editor values.
+    let question = cachedQuestion;
+    try {
+        const detailResponse = await fetchJSON(`/api/questions/${encodeURIComponent(id)}`);
+        const detail = detailResponse?.question || detailResponse?.data?.question || detailResponse?.data || detailResponse;
+        if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+            question = { ...cachedQuestion, ...detail };
+        }
+    } catch (error) {
+        // Continue with the course list record if this deployment does not expose
+        // a separate question-detail GET route.
+        console.warn('Could not fetch full assignment details; using loaded course data.', error);
     }
 
     initializeQuestionEditors();
     const setEditorHtml = (editor, value) => {
         if (!editor) return;
-        editor.setText('');
-        if (value && String(value).trim()) editor.clipboard.dangerouslyPasteHTML(String(value));
+        editor.setContents([]);
+        const html = value == null ? '' : String(value);
+        if (html.trim()) editor.clipboard.dangerouslyPasteHTML(html);
     };
 
-    document.getElementById('qEditorTitle').value = question.title || question.question || question.text || '';
+    const title = question.title ?? question.question ?? question.text ?? '';
+    const description = question.description ?? question.overview ?? question.assignmentDescription ?? '';
+    const instructions = question.instructions ?? question.instruction ?? question.guidelines ?? '';
+    const answer = question.answer ?? question.correctAnswer ?? question.answerKey ?? '';
+    const explanation = question.explanation ?? question.solution ?? '';
+
+    document.getElementById('qEditorTitle').value = title;
     document.getElementById('qEditorType').value = question.type || 'assignment';
-    document.getElementById('qEditorMaxScore').value = question.maxScore ?? 100;
-    document.getElementById('qEditorDueDate').value = question.dueDate
-        ? new Date(question.dueDate).toISOString().slice(0, 16) : '';
+    document.getElementById('qEditorMaxScore').value = question.maxScore ?? question.max_score ?? 100;
 
-    setEditorHtml(questionEditorQuills.description, question.description || '');
-    setEditorHtml(questionEditorQuills.instructions, question.instructions || '');
-    setEditorHtml(questionEditorQuills.answer, question.answer || '');
-    setEditorHtml(questionEditorQuills.explanation, question.explanation || '');
+    const dueDateValue = question.dueDate ?? question.due_date ?? null;
+    const dueDateInput = document.getElementById('qEditorDueDate');
+    if (dueDateValue) {
+        const parsedDueDate = new Date(dueDateValue);
+        dueDateInput.value = Number.isNaN(parsedDueDate.getTime()) ? '' : new Date(parsedDueDate.getTime() - parsedDueDate.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    } else {
+        dueDateInput.value = '';
+    }
 
+    setEditorHtml(questionEditorQuills.description, description);
+    setEditorHtml(questionEditorQuills.instructions, instructions);
+    setEditorHtml(questionEditorQuills.answer, answer);
+    setEditorHtml(questionEditorQuills.explanation, explanation);
+
+    const imageUrl = question.questionImage ?? question.imageUrl ?? question.image ?? '';
     const preview = document.getElementById('qEditorImagePreview');
-    preview.src = question.questionImage || '';
-    preview.classList.toggle('hidden', !question.questionImage);
+    preview.src = imageUrl;
+    preview.classList.toggle('hidden', !imageUrl);
     document.getElementById('qEditorImageFile').value = '';
 
-    populateOptionsEditor(question.options || []);
+    populateOptionsEditor(Array.isArray(question.options) ? question.options : []);
     const isAssignment = (question.type || '').toLowerCase() === 'assignment';
     document.getElementById('questionEditorTitle').innerText = isAssignment ? 'Edit Assignment' : 'Edit Question';
     document.getElementById('questionEditorSubtitle').innerText = 'Update the saved details below.';
     document.getElementById('optionsSection').style.display = ['multiple_choice', 'true_false'].includes(question.type) ? 'block' : 'none';
-    document.querySelector('#questionEditorForm label[for="qEditorAnswerEditor"]');
+
+    // Keep the fully fetched record in memory so a later edit does not lose fields.
+    const cachedIndex = pageState.questions.findIndex(q => String(q._id || q.id) === String(id));
+    if (cachedIndex !== -1) pageState.questions[cachedIndex] = { ...pageState.questions[cachedIndex], ...question };
+
     openModal('questionEditorModal');
 }
 
