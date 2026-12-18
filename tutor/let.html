@@ -1896,9 +1896,55 @@
             if (text) text.textContent = text.getAttribute('data-original-text') || 'Submit';
         }
 
-        // Get Token Helper
+        /* Cross-domain session handoff from the department admin portal.
+           The token is accepted only from the exact opener and validated origin. */
+        const lecturerAuthReady = (() => {
+            const params = new URLSearchParams(location.hash.replace(/^#/, ''));
+            const nonce = params.get('lecturer-auth');
+            const departmentOrigin = params.get('lecturer-origin');
+            if (!nonce) return Promise.resolve(localStorage.getItem('token') || localStorage.getItem('student_jwt_token') || '');
+
+            let validOrigin = false;
+            try {
+                const parsed = new URL(departmentOrigin);
+                validOrigin = parsed.protocol === 'https:' &&
+                    (parsed.hostname === 'examguard.com.ng' || parsed.hostname.endsWith('.examguard.com.ng'));
+            } catch (_) {}
+            history.replaceState(null, document.title, location.pathname + location.search);
+            if (!validOrigin) return Promise.resolve('');
+
+            return new Promise(resolve => {
+                let settled = false, retryTimer = null, timeoutTimer = null;
+                const finish = value => {
+                    if (settled) return;
+                    settled = true;
+                    if (retryTimer) clearInterval(retryTimer);
+                    if (timeoutTimer) clearTimeout(timeoutTimer);
+                    window.removeEventListener('message', onResponse);
+                    if (value) localStorage.setItem('token', value);
+                    resolve(value || '');
+                };
+                const onResponse = event => {
+                    if (event.origin !== departmentOrigin || event.source !== window.opener) return;
+                    const message = event.data || {};
+                    if (message.type !== 'EXAMCOMPASS_LECTURER_AUTH_RESPONSE' ||
+                        message.nonce !== nonce || typeof message.token !== 'string' || !message.token.trim()) return;
+                    finish(message.token.trim());
+                };
+                const request = () => {
+                    if (!window.opener || window.opener.closed) return;
+                    window.opener.postMessage({ type: 'EXAMCOMPASS_LECTURER_AUTH_REQUEST', nonce }, departmentOrigin);
+                };
+                window.addEventListener('message', onResponse);
+                request();
+                retryTimer = setInterval(request, 300);
+                timeoutTimer = setTimeout(() => finish(''), 12000);
+            });
+        })();
+
+        // Prefer the just-received department session token over any older local token.
         function getAuthToken() {
-            return localStorage.getItem('student_jwt_token') || localStorage.getItem('token');
+            return localStorage.getItem('token') || localStorage.getItem('student_jwt_token');
         }
 
         // Sidebar Mobile Functions
@@ -1928,12 +1974,16 @@
         async function initializeDashboard() {
             try {
                 showLoader('dashboard');
+                const handoffToken = await lecturerAuthReady;
+                if (!handoffToken) {
+                    throw new Error('Your department session could not be verified. Please close this tab and reopen e-Classroom from the Lecturer section.');
+                }
                 await loadLecturerInfo();
                 await loadDashboardStats();
                 setupEventListeners();
             } catch (error) {
                 console.error('Failed to initialize dashboard:', error);
-                alert('Failed to initialize dashboard. Please check your connection and backend URL.');
+                alert(error.message || 'Failed to initialize dashboard. Please check your connection and backend URL.');
             } finally {
                 hideLoader('dashboard');
             }
@@ -1988,8 +2038,7 @@
                 document.getElementById("lecturerName").textContent = "Lecturer";
                 document.getElementById("lecturerNameSidebar").textContent = "Lecturer";
 
-                alert(err.message);
-                return null;
+                throw err;
             }
         }
 
