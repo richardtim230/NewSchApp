@@ -424,6 +424,11 @@
             border-radius: 0.85em;
             border: 1px solid #f1f5f9;
         }
+        .department-brand { display:flex; align-items:center; gap:.55rem; min-width:0; }
+        .department-brand img { width:30px; height:30px; object-fit:contain; border-radius:7px; background:#fff; }
+        .brand-divider { color:#cbd5e1; font-weight:700; font-size:1.1rem; }
+        .department-brand-name { max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.78rem; font-weight:700; color:#1e3a8a; }
+        @media(max-width:420px){ .department-brand-name{max-width:112px;font-size:.68rem;} }
     </style>
 </head>
 <body class="min-h-screen flex flex-col items-center justify-center p-4">
@@ -439,10 +444,17 @@
     <!-- Navbar -->
     <nav class="fixed w-full z-30 top-0 left-0 glass shadow-sm border-b border-blue-900/25 bg-white/90 backdrop-blur">
         <div class="max-w-3xl mx-auto px-4 flex justify-between items-center h-16">
-            <a class="flex items-center gap-2 font-bold text-xl text-yellow-600" href="index.html">
-                <img src="../logo.png" class="h-8 w-8 object-contain" alt="ExamCompass Africa Logo">
-                <span class="text-blue-900">ExamCompass</span> <span class="text-yellow-600">Africa</span>
-            </a>
+            <div class="flex items-center gap-3 min-w-0">
+              <a class="flex items-center gap-2 font-bold text-xl text-yellow-600 shrink-0" href="https://www.examguard.com.ng/">
+                  <img src="../logo.png" class="h-8 w-8 object-contain" alt="ExamCompass Africa Logo">
+                  <span class="text-blue-900">ExamCompass</span> <span class="text-yellow-600">Africa</span>
+              </a>
+              <div class="department-brand" id="departmentBrand" hidden aria-label="Department branding">
+                <span class="brand-divider">×</span>
+                <img id="departmentBrandLogo" src="../logo.png" alt="Department logo">
+                <span class="department-brand-name" id="departmentBrandName"></span>
+              </div>
+            </div>
             <span class="text-xs text-blue-900 hidden sm:inline" id="navbar-status">Exam Access</span>
         </div>
     </nav>
@@ -456,7 +468,7 @@
                     <i class="fas fa-lock text-yellow-500 text-5xl"></i>
                 </div>
                 <h1 class="text-xl sm:text-2xl font-extrabold text-blue-800 mb-2 tracking-wide">
-                    ExamCompass Africa Access
+                    <span id="accessHeading">ExamCompass Africa Access</span>
                 </h1>
                 <p class="text-sm font-semibold text-gray-600" id="intro-desc">
                     Log in and enter your course/access code to start your test.
@@ -602,7 +614,7 @@
 
     <!-- Footer -->
     <footer class="w-full bg-gray-900 text-gray-400 py-5 text-center text-xs mt-12 rounded-xl shadow">
-        &copy; <span id="year"></span> ExamCompass Africa. <span class="text-white">Your Exam, Our Priority.</span>
+        &copy; <span id="year"></span> ExamCompass Africa<span id="departmentFooterBrand"></span>. <span class="text-white">Your Exam, Our Priority.</span>
     </footer>
 <script src="pwa-register.js"></script>
     <script>
@@ -1096,6 +1108,47 @@ async function initializeMockWalletPurchase() {
         }
     });
 }
+// ============ DEPARTMENT BRANDING ============
+async function loadDepartmentBranding() {
+    const params = new URLSearchParams(window.location.search);
+    const departmentHost = String(params.get("departmentHost") || "").toLowerCase();
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.examguard\\.com\\.ng$/.test(departmentHost)) return;
+
+    try {
+        const response = await fetch(`${API_BASE}/api/department-portal/resolve-host?hostname=${encodeURIComponent(departmentHost)}`, {
+            headers: { Accept: "application/json" }
+        });
+        if (!response.ok) throw new Error("Department profile unavailable");
+        const payload = await response.json();
+        const department = payload?.department;
+        if (!payload?.success || !department?.name) return;
+
+        const name = String(department.name).trim();
+        const rawLogo = String(department.logo || "").trim();
+        let logo = "../logo.png";
+        if (rawLogo) {
+            try { logo = new URL(rawLogo, `https://${departmentHost}/`).href; } catch (_) {}
+        }
+
+        const brand = document.getElementById("departmentBrand");
+        const image = document.getElementById("departmentBrandLogo");
+        const label = document.getElementById("departmentBrandName");
+        const heading = document.getElementById("accessHeading");
+        const footer = document.getElementById("departmentFooterBrand");
+        if (image) { image.src = logo; image.alt = `${name} logo`; image.onerror = () => { image.src = "../logo.png"; }; }
+        if (label) { label.textContent = name; label.title = name; }
+        if (brand) brand.hidden = false;
+        if (heading) heading.textContent = `${name} · Exam Access`;
+        if (footer) footer.textContent = ` · ${name}`;
+        document.title = `${name} | Exam Access`;
+        const description = document.getElementById("page-description");
+        if (description) description.content = `Access ${name} mock examinations on ExamCompass Africa.`;
+    } catch (error) {
+        console.warn("Department branding could not be loaded:", error);
+    }
+}
+loadDepartmentBranding();
+
 // ============ DOM ELEMENTS ============
 const loginForm = document.getElementById('login-form');
 const accessForm = document.getElementById('access-form');
