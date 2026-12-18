@@ -1121,11 +1121,41 @@ async function initializeMockWalletPurchase() {
         }
     });
 }
+// ============ CLEAN ACCESS URL AFTER INITIALIZATION ============
+let mockPrefillReady = false;
+let departmentBrandingReady = false;
+let mockUrlCleaned = false;
+
+function finalizeMockAccessUrl() {
+    if (mockUrlCleaned || !mockPrefillReady || !departmentBrandingReady) return;
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const redirectTarget = params.get("redirect");
+        if (redirectTarget) sessionStorage.setItem("mockAccessRedirectTarget", redirectTarget);
+        // All required values have already been copied into the page/form and branding.
+        // Remove access codes, department host, exam title and other query data from the address bar.
+        window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+        mockUrlCleaned = true;
+    } catch (error) {
+        console.warn("Could not clean mock access URL:", error);
+    }
+}
+
+function getMockAccessRedirectTarget() {
+    const target = sessionStorage.getItem("mockAccessRedirectTarget");
+    sessionStorage.removeItem("mockAccessRedirectTarget");
+    return target;
+}
+
 // ============ DEPARTMENT BRANDING ============
 async function loadDepartmentBranding() {
     const params = new URLSearchParams(window.location.search);
     const departmentHost = String(params.get("departmentHost") || "").toLowerCase();
-    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.examguard\.com\.ng$/.test(departmentHost)) return;
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.examguard\.com\.ng$/.test(departmentHost)) {
+        departmentBrandingReady = true;
+        finalizeMockAccessUrl();
+        return;
+    }
 
     try {
         const response = await fetch(`${API_BASE}/api/department-portal/resolve-host?hostname=${encodeURIComponent(departmentHost)}`, {
@@ -1163,6 +1193,9 @@ async function loadDepartmentBranding() {
         if (description) description.content = `Access ${name} mock examinations on ExamCompass Africa.`;
     } catch (error) {
         console.warn("Department branding could not be loaded:", error);
+    } finally {
+        departmentBrandingReady = true;
+        finalizeMockAccessUrl();
     }
 }
 function initializeExamTitle() {
@@ -1241,6 +1274,8 @@ document.addEventListener("DOMContentLoaded", function() {
     });
 
     document.getElementById('year').textContent = new Date().getFullYear();
+    mockPrefillReady = true;
+    finalizeMockAccessUrl();
 });
 
 // ============ API CALLS ============
@@ -1393,8 +1428,7 @@ window.logoutUser = logoutUser;
                 setToken(token);
                 currentUser = user;
 
-                const params = new URLSearchParams(window.location.search);
-                const redirectTarget = params.get("redirect");
+                const redirectTarget = getMockAccessRedirectTarget();
                 if (redirectTarget) {
                     window.location.href = decodeURIComponent(redirectTarget);
                     return;
@@ -1456,8 +1490,7 @@ loginForm?.addEventListener('submit', async function(e) {
                 currentUser = user;
                 setBtnSpinner(loginBtn, false);
 
-                const params = new URLSearchParams(window.location.search);
-                const redirectTarget = params.get("redirect");
+                const redirectTarget = getMockAccessRedirectTarget();
                 if (redirectTarget) {
                     window.location.href = decodeURIComponent(redirectTarget);
                     return;
