@@ -49,6 +49,31 @@
     <!-- OneSignal Push Notifications: shared initialization and user-device linking -->
     <script src="/push-notifications.js?v=2" defer></script>
     <script>
+        // Capture launch parameters once, then clean the address bar. sessionStorage
+        // preserves the launch context after refresh in the same tab.
+        (function bootstrapCleanMockUrl() {
+            const KEY = "examcompass_mock_launch_context";
+            const incoming = new URLSearchParams(window.location.search);
+            const keys = ["accessCode", "courseCode", "examCode", "departmentHost", "examTitle", "examName", "title", "subject", "subjectTitle", "type", "examType", "redirect", "totalQuestions", "questions", "duration"];
+            const hasLaunchData = keys.some(key => incoming.has(key));
+            let context = {};
+            try {
+                const saved = JSON.parse(sessionStorage.getItem(KEY) || "{}");
+                if (saved && typeof saved === "object") context = saved;
+            } catch (_) {}
+            if (hasLaunchData) {
+                const fresh = {};
+                keys.forEach(key => { const value = incoming.get(key); if (value !== null && value !== "") fresh[key] = value; });
+                context = { ...fresh, savedAt: Date.now() };
+                try { sessionStorage.setItem(KEY, JSON.stringify(context)); } catch (_) {}
+            }
+            window.__EXAM_LAUNCH_CONTEXT__ = context;
+            if (window.location.search) {
+                window.history.replaceState(window.history.state, document.title, window.location.pathname + (window.location.hash || ""));
+            }
+        })();
+    </script>
+    <script>
         // ============ URL-AWARE SOCIAL PREVIEW ============
         // Browser metadata is updated from the shared exam URL. For WhatsApp/Facebook
         // crawlers, the hosting server must also render these tags server-side.
@@ -132,17 +157,17 @@
         // Read share details directly from URL parameters for direct links.
         // Supported: courseCode or examCode, questions/totalQuestions, duration, examType.
         (function initializeUrlSharePreview() {
-            const params = new URLSearchParams(window.location.search);
-            const courseCode = params.get("courseCode") || params.get("examCode") ||
-                params.get("subject") || params.get("title");
+            const params = window.__EXAM_LAUNCH_CONTEXT__ || {};
+            const courseCode = params.courseCode || params.examCode ||
+                params.subject || params.title;
             if (!courseCode) return;
 
-            const count = Number(params.get("totalQuestions") || params.get("questions") || 0);
-            const duration = Number(params.get("duration") || 0);
+            const count = Number(params.totalQuestions || params.questions || 0);
+            const duration = Number(params.duration || 0);
             updateOGMetaTags(courseCode, {
                 totalQuestions: count,
                 duration: duration > 0 && duration < 1000 ? duration * 60 : duration,
-                examType: params.get("examType") || "mock"
+                examType: params.examType || "mock"
             });
         })();
     </script>
@@ -1121,58 +1146,20 @@ async function initializeMockWalletPurchase() {
         }
     });
 }
-// ============ CLEAN ACCESS URL AFTER INITIALIZATION ============
-let mockPrefillReady = false;
-let departmentBrandingReady = false;
-let mockUrlCleaned = false;
-
-function finalizeMockAccessUrl() {
-    if (mockUrlCleaned || !mockPrefillReady || !departmentBrandingReady) return;
-    try {
-        const params = new URLSearchParams(window.location.search);
-        const redirectTarget = params.get("redirect");
-        if (redirectTarget) sessionStorage.setItem("mockAccessRedirectTarget", redirectTarget);
-        // All required values have already been copied into the page/form and branding.
-        // Remove access codes, department host, exam title and other query data from the address bar.
-        window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
-        mockUrlCleaned = true;
-    } catch (error) {
-        console.warn("Could not clean mock access URL:", error);
-    }
-}
-
-function getMockAccessRedirectTarget() {
-    const target = sessionStorage.getItem("mockAccessRedirectTarget");
-    sessionStorage.removeItem("mockAccessRedirectTarget");
-    return target;
-}
-
 // ============ DEPARTMENT BRANDING ============
 async function loadDepartmentBranding() {
-    const params = new URLSearchParams(window.location.search);
-    const departmentHost = String(params.get("departmentHost") || "").toLowerCase();
-    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.examguard\.com\.ng$/.test(departmentHost)) {
-        departmentBrandingReady = true;
-        finalizeMockAccessUrl();
-        return;
-    }
+    const context = window.__EXAM_LAUNCH_CONTEXT__ || {};
+    const departmentHost = String(context.departmentHost || "").toLowerCase();
+    const cacheKey = departmentHost ? `examcompass_department_brand_${departmentHost}` : "";
 
-    try {
-        const response = await fetch(`${API_BASE}/api/department-portal/resolve-host?hostname=${encodeURIComponent(departmentHost)}`, {
-            headers: { Accept: "application/json" }
-        });
-        if (!response.ok) throw new Error("Department profile unavailable");
-        const payload = await response.json();
-        const department = payload?.department;
-        if (!payload?.success || !department?.name) return;
-
+    const applyDepartment = department => {
+        if (!department?.name) return;
         const name = String(department.name).trim();
         const rawLogo = String(department.logo || "").trim();
         let logo = "../logo.png";
         if (rawLogo) {
             try { logo = new URL(rawLogo, `https://${departmentHost}/`).href; } catch (_) {}
         }
-
         const brand = document.getElementById("departmentBrand");
         const image = document.getElementById("departmentBrandLogo");
         const label = document.getElementById("departmentBrandName");
@@ -1191,19 +1178,39 @@ async function loadDepartmentBranding() {
         document.title = `${displayName} | Main Exam Access`;
         const description = document.getElementById("page-description");
         if (description) description.content = `Access ${name} mock examinations on ExamCompass Africa.`;
+    };
+
+    // Restore cached department identity immediately, including on page refresh.
+    if (cacheKey) {
+        try {
+            const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
+            if (cached?.name) applyDepartment(cached);
+        } catch (_) {}
+    }
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.examguard\.com\.ng$/.test(departmentHost)) return;
+
+    try {
+        const response = await fetch(`${API_BASE}/api/department-portal/resolve-host?hostname=${encodeURIComponent(departmentHost)}`, {
+            headers: { Accept: "application/json" }
+        });
+        if (!response.ok) throw new Error("Department profile unavailable");
+        const payload = await response.json();
+        const department = payload?.department;
+        if (!payload?.success || !department?.name) return;
+        const normalized = { name: String(department.name).trim(), logo: String(department.logo || "").trim() };
+        try { localStorage.setItem(cacheKey, JSON.stringify(normalized)); } catch (_) {}
+        applyDepartment(normalized);
     } catch (error) {
         console.warn("Department branding could not be loaded:", error);
-    } finally {
-        departmentBrandingReady = true;
-        finalizeMockAccessUrl();
     }
 }
+
 function initializeExamTitle() {
-    const params = new URLSearchParams(window.location.search);
+    const params = window.__EXAM_LAUNCH_CONTEXT__ || {};
     // The department portal passes the displayed examination title separately from the course code.
     // Never use courseCode as the banner title: it belongs only in the access form.
-    const title = params.get("examTitle") || params.get("examName") || params.get("title") ||
-        params.get("subjectTitle") || "Mock Examination";
+    const title = params.examTitle || params.examName || params.title ||
+        params.subjectTitle || "Mock Examination";
     const titleNode = document.getElementById("examTitleValue");
     if (titleNode) titleNode.textContent = String(title).trim().replace(/\s+/g, " ");
 }
@@ -1257,9 +1264,9 @@ logoutBtn?.addEventListener('click', function(e) {
 });
 
 document.addEventListener("DOMContentLoaded", function() {
-    const params = new URLSearchParams(window.location.search);
-    const coursePrefill = params.get("examCode") || params.get("courseCode") || "";
-    const accessPrefill = params.get("accessCode") || "";
+    const params = window.__EXAM_LAUNCH_CONTEXT__ || {};
+    const coursePrefill = params.examCode || params.courseCode || "";
+    const accessPrefill = params.accessCode || "";
 
     if (coursePrefill) courseCodeInput.value = coursePrefill.toUpperCase();
     if (accessPrefill) accessCodeInput.value = accessPrefill;
@@ -1274,8 +1281,6 @@ document.addEventListener("DOMContentLoaded", function() {
     });
 
     document.getElementById('year').textContent = new Date().getFullYear();
-    mockPrefillReady = true;
-    finalizeMockAccessUrl();
 });
 
 // ============ API CALLS ============
@@ -1428,7 +1433,8 @@ window.logoutUser = logoutUser;
                 setToken(token);
                 currentUser = user;
 
-                const redirectTarget = getMockAccessRedirectTarget();
+                const params = window.__EXAM_LAUNCH_CONTEXT__ || {};
+                const redirectTarget = params.redirect;
                 if (redirectTarget) {
                     window.location.href = decodeURIComponent(redirectTarget);
                     return;
@@ -1490,7 +1496,8 @@ loginForm?.addEventListener('submit', async function(e) {
                 currentUser = user;
                 setBtnSpinner(loginBtn, false);
 
-                const redirectTarget = getMockAccessRedirectTarget();
+                const params = window.__EXAM_LAUNCH_CONTEXT__ || {};
+                const redirectTarget = params.redirect;
                 if (redirectTarget) {
                     window.location.href = decodeURIComponent(redirectTarget);
                     return;
