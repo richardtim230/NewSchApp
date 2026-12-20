@@ -41,8 +41,12 @@ function handleAuthSuccess(defaultUrl = "loader") {
     if (redirectTo) {
         try {
             const target = new URL(redirectTo, window.location.origin);
-            // Only allow same-origin return paths; never turn login into an open redirect.
-            if (target.origin === window.location.origin) {
+            const isSameOrigin = target.origin === window.location.origin;
+            // Department portals use one verified subdomain, e.g. oau.examguard.com.ng.
+            // Do not allow arbitrary external hosts or nested lookalike domains.
+            const isDepartmentPortal = target.protocol === "https:" &&
+                /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.examguard\.com\.ng$/i.test(target.hostname);
+            if (isSameOrigin || isDepartmentPortal) {
                 window.location.replace(target.href);
                 return;
             }
@@ -574,15 +578,55 @@ if (forms.register) {
                     localStorage.removeItem("pendingReferral");
                     showStatusModal("success", "Registration Successful", result.message || "Account created successfully.", false);
 
-                    setTimeout(() => {
-                        closeModal();
-                        if (forms.login && forms.register) {
-                            forms.login.classList.add('active');
-                            forms.register.classList.remove('active');
+                    // Some registration responses issue a token immediately. If so,
+                    // finish authentication and return to the originating department.
+                    if (result.token) {
+                        localStorage.setItem('student_jwt_token', result.token);
+                        localStorage.setItem('token', result.token);
+                        if (result.user) {
+                            localStorage.setItem('studentData', JSON.stringify(result.user));
+                            notifyOneSignalAuthChanged(result.user);
                         }
-                        const loginTabBtn = document.querySelector('[data-tab="login"]');
-                        if (loginTabBtn) loginTabBtn.click();
-                    }, 1800);
+                        setTimeout(() => handleAuthSuccess('s-dashboard'), 1300);
+                    } else {
+                        // Attempt an immediate sign-in so registration can return to
+                        // the department website without requiring a second form submit.
+                        let signedIn = false;
+                        try {
+                            const autoLoginResponse = await fetch("https://examguide.onrender.com/api/auth/login", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ username, password })
+                            });
+                            const autoLoginData = await autoLoginResponse.json().catch(() => ({}));
+                            if (autoLoginResponse.ok && autoLoginData.token) {
+                                localStorage.setItem('student_jwt_token', autoLoginData.token);
+                                localStorage.setItem('token', autoLoginData.token);
+                                if (autoLoginData.user) {
+                                    localStorage.setItem('studentData', JSON.stringify(autoLoginData.user));
+                                    notifyOneSignalAuthChanged(autoLoginData.user);
+                                }
+                                signedIn = true;
+                            }
+                        } catch (autoLoginError) {
+                            console.warn("Automatic sign-in after registration was unavailable:", autoLoginError);
+                        }
+                        if (signedIn) {
+                            setTimeout(() => handleAuthSuccess('s-dashboard'), 1300);
+                        } else {
+                            // If verification or backend policy requires a manual login,
+                            // keep the redirect query intact for that next login attempt.
+                            setTimeout(() => {
+                                closeModal();
+                                if (forms.login && forms.register) {
+                                    forms.login.classList.add('active');
+                                    forms.register.classList.remove('active');
+                                }
+                                const loginTabBtn = document.querySelector('[data-tab="login"]');
+                                if (loginTabBtn) loginTabBtn.click();
+                            }, 1800);
+                        }
+                    }
                 } else {
                     showStatusModal("error", "Registration Failed", result.message || "Could not register.");
                 }
