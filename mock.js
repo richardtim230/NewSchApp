@@ -1179,7 +1179,8 @@ if (isPWA) {
             continueBtn.disabled = true;
             continueBtn.textContent = 'Continuing...';
             try { notifyOneSignalAuthChanged(verifiedUser); } catch (error) {}
-            handleAuthSuccess(destination);
+            // The saved-account Continue action always opens the student dashboard.
+            window.location.replace('/s-dashboard');
         });
     }
     if (logoutBtn) {
