@@ -63,7 +63,7 @@ const deptSelect = document.getElementById('reg-department');
 let institutionList = [];
 let facultyList = [];
 let departmentList = [];
-const ACADEMIC_API_BASE = 'https://examguide.onrender.com/api';
+const ACADEMIC_API_BASE = 'https://examguide-3g7h.onrender.com/api';
 
 function showSelectSpinner(selectElem, text = "Loading...") {
     if (!selectElem) return;
@@ -408,7 +408,7 @@ if (forms.login) {
         await setLoginLoading(true);
 
         try {
-            let loginResponse = await fetch("https://examguide.onrender.com/api/auth/login", {
+            let loginResponse = await fetch("https://examguide-3g7h.onrender.com/api/auth/login", {
                 method: "POST",
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({username, password})
@@ -425,7 +425,7 @@ if (forms.login) {
                 }
 
                 try {
-                    let profileResp = await fetch("https://examguide.onrender.com/api/auth/me", {
+                    let profileResp = await fetch("https://examguide-3g7h.onrender.com/api/auth/me", {
                         headers: {
                             'Authorization': 'Bearer ' + loginData.token
                         }
@@ -566,7 +566,7 @@ if (forms.register) {
                 if (referralCode) formData.append("ref", referralCode);
                 if (profilePic) formData.append("profilePic", profilePic);
 
-                const registerResponse = await fetch("https://examguide.onrender.com/api/auth/register", {
+                const registerResponse = await fetch("https://examguide-3g7h.onrender.com/api/auth/register", {
                     method: "POST",
                     body: formData
                 });
@@ -593,7 +593,7 @@ if (forms.register) {
                         // the department website without requiring a second form submit.
                         let signedIn = false;
                         try {
-                            const autoLoginResponse = await fetch("https://examguide.onrender.com/api/auth/login", {
+                            const autoLoginResponse = await fetch("https://examguide-3g7h.onrender.com/api/auth/login", {
                                 method: "POST",
                                 headers: { "Content-Type": "application/json" },
                                 body: JSON.stringify({ username, password })
@@ -686,8 +686,8 @@ if (forms.register) {
 // Keep Google's official Identity Services button (renderButton). Do not replace
 // it with a custom imitation button: Google renders and assigns the button UI.
 const GOOGLE_CLIENT_ID = document.querySelector('meta[name="google-client-id"]')?.content?.trim() || "";
-const GOOGLE_AUTH_ENDPOINT = "https://examguide.onrender.com/api/auth/google";
-const GOOGLE_API_BASE = "https://examguide.onrender.com/api";
+const GOOGLE_AUTH_ENDPOINT = "https://examguide-3g7h.onrender.com/api/auth/google";
+const GOOGLE_API_BASE = "https://examguide-3g7h.onrender.com/api";
 let googleSignInInitialized = false;
 let googleSignInBusy = false;
 let googleAuthIntent = "login";
@@ -1144,7 +1144,7 @@ if (isPWA) {
         try {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), 10000);
-            const response = await fetch('https://examguide.onrender.com/api/auth/me', {
+            const response = await fetch('https://examguide-3g7h.onrender.com/api/auth/me', {
                 headers: { 'Authorization': 'Bearer ' + token },
                 cache: 'no-store',
                 signal: controller.signal
