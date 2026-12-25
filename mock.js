@@ -1059,3 +1059,142 @@ if (isPWA) {
     document.body.style.overscrollBehavior = "none";
     document.documentElement.classList.add("pwa-mobile");
 }
+
+// ====== SAVED ACCOUNT CONFIRMATION ======
+// Validate any stored session with the API before showing the account chooser.
+(function setupSavedAccountConfirmation() {
+    const screen = document.getElementById('savedAccountScreen');
+    const layout = document.querySelector('.layout');
+    const continueBtn = document.getElementById('continueSavedAccount');
+    const logoutBtn = document.getElementById('logoutSavedAccount');
+    const nameEl = document.getElementById('savedAccountName');
+    const emailEl = document.getElementById('savedAccountEmail');
+    const continueNameEl = document.getElementById('continueSavedAccountName');
+    const avatarEl = document.getElementById('savedAccountAvatar');
+    if (!screen || !layout) {
+        document.body.classList.remove('session-checking');
+        return;
+    }
+
+    let verifiedUser = null;
+    let destination = 's-dashboard';
+
+    function showLoginPage(message) {
+        screen.classList.remove('is-visible');
+        layout.style.display = '';
+        document.body.classList.remove('session-checking');
+        if (message) {
+            const box = document.getElementById('messageBox');
+            if (box) box.innerHTML = `<div class="alert alert-info" role="status">${escapeAccountText(message)}</div>`;
+        }
+    }
+
+    function escapeAccountText(value) {
+        return String(value ?? '').replace(/[&<>"']/g, ch => ({
+            '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+        }[ch]));
+    }
+
+    function renderAccount(user) {
+        verifiedUser = user || {};
+        const fullName = verifiedUser.fullname || verifiedUser.fullName || verifiedUser.name || verifiedUser.username || 'ExamCompass Student';
+        const email = verifiedUser.email || verifiedUser.username || 'Signed in account';
+        const role = String(verifiedUser.role || verifiedUser.userType || 'student').toLowerCase();
+        destination = role === 'superadmin' ? 'supaadmin.html' : 's-dashboard';
+        nameEl.textContent = fullName;
+        emailEl.textContent = email;
+        continueNameEl.textContent = fullName.split(/\s+/)[0] || 'Student';
+        const initials = fullName.trim().split(/\s+/).slice(0,2).map(part => part.charAt(0)).join('').toUpperCase() || 'EC';
+        const photo = verifiedUser.profilePic || verifiedUser.profilePicture || verifiedUser.avatar || verifiedUser.photo || verifiedUser.image || '';
+        if (photo && typeof photo === 'string') {
+            const img = document.createElement('img');
+            img.alt = '';
+            img.referrerPolicy = 'no-referrer';
+            img.src = photo;
+            img.onerror = () => { avatarEl.textContent = initials; };
+            avatarEl.textContent = '';
+            avatarEl.appendChild(img);
+        } else {
+            avatarEl.textContent = initials;
+        }
+        layout.style.display = 'none';
+        screen.classList.add('is-visible');
+        document.body.classList.remove('session-checking');
+    }
+
+    async function validateStoredSession() {
+        let token = '';
+        let cachedUser = null;
+        try {
+            token = localStorage.getItem('student_jwt_token') || localStorage.getItem('token') || '';
+            const rawUser = localStorage.getItem('studentData');
+            if (rawUser) cachedUser = JSON.parse(rawUser);
+        } catch (error) {
+            console.warn('Could not read saved account data:', error);
+        }
+        if (!token) {
+            showLoginPage();
+            return;
+        }
+        // Guest mode is a locally-created limited session, not an API JWT.
+        if (token === 'guest_token' && cachedUser) {
+            renderAccount(cachedUser);
+            return;
+        }
+        try {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 10000);
+            const response = await fetch('https://examguide.onrender.com/api/auth/me', {
+                headers: { 'Authorization': 'Bearer ' + token },
+                cache: 'no-store',
+                signal: controller.signal
+            });
+            clearTimeout(timeout);
+            if (response.status === 401 || response.status === 403) {
+                localStorage.removeItem('student_jwt_token');
+                localStorage.removeItem('token');
+                localStorage.removeItem('studentData');
+                showLoginPage('Your previous session has expired. Please log in again.');
+                return;
+            }
+            if (!response.ok) throw new Error('Session verification failed');
+            const result = await response.json();
+            const user = result.user || result.data?.user || result;
+            if (!user || typeof user !== 'object' || !(user._id || user.id || user.username || user.email || user.fullname || user.fullName)) {
+                throw new Error('The server did not return a valid account profile');
+            }
+            localStorage.setItem('studentData', JSON.stringify(user));
+            verifiedUser = user;
+            renderAccount(user);
+        } catch (error) {
+            console.warn('Saved session could not be verified:', error);
+            // Do not trust a stale local profile as proof of an active session.
+            showLoginPage('We could not verify your saved session. Please log in to continue.');
+        }
+    }
+
+    if (continueBtn) {
+        continueBtn.addEventListener('click', () => {
+            if (!verifiedUser) return;
+            continueBtn.disabled = true;
+            continueBtn.textContent = 'Continuing...';
+            try { notifyOneSignalAuthChanged(verifiedUser); } catch (error) {}
+            handleAuthSuccess(destination);
+        });
+    }
+    if (logoutBtn) {
+        logoutBtn.addEventListener('click', () => {
+            localStorage.removeItem('student_jwt_token');
+            localStorage.removeItem('token');
+            localStorage.removeItem('studentData');
+            try { window.dispatchEvent(new Event('examguard:auth-changed')); } catch (error) {}
+            verifiedUser = null;
+            screen.classList.remove('is-visible');
+            showLoginPage();
+            const loginTab = document.querySelector('[data-tab="login"]');
+            if (loginTab) loginTab.click();
+        });
+    }
+
+    validateStoredSession();
+})();
