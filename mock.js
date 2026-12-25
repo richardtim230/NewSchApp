@@ -1180,7 +1180,7 @@ if (isPWA) {
             continueBtn.textContent = 'Continuing...';
             try { notifyOneSignalAuthChanged(verifiedUser); } catch (error) {}
             // The saved-account Continue action always opens the student dashboard.
-            window.location.replace('/s-dashboard');
+            window.location.replace('https://examguard.com.ng/s-dashboard');
         });
     }
     if (logoutBtn) {
