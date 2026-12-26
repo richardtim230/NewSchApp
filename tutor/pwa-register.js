@@ -40,6 +40,25 @@ if ('serviceWorker' in navigator) {
         registration.update().catch(() => {});
       });
 
+      // Refresh cached files at most once every 6 hours, while online.
+      const REFRESH_EVERY = 6 * 60 * 60 * 1000;
+      const refreshCache = () => {
+        const worker = registration.active;
+        if (!worker || !navigator.onLine || document.hidden) return;
+        try {
+          const last = Number(localStorage.getItem('sw_last_refresh')) || 0;
+          if (Date.now() - last < REFRESH_EVERY) return;
+          localStorage.setItem('sw_last_refresh', String(Date.now()));
+        } catch (error) {
+          // Storage blocked: refresh anyway.
+        }
+        worker.postMessage({ type: 'REFRESH_CACHE' });
+      };
+      refreshCache();
+      setInterval(refreshCache, 30 * 60 * 1000);
+      document.addEventListener('visibilitychange', refreshCache);
+      window.addEventListener('online', refreshCache);
+
       // A previous visit may already have installed an update and left it waiting.
       if (registration.waiting && navigator.serviceWorker.controller) {
         showUpdatePrompt(registration);
