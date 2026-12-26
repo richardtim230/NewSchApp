@@ -668,6 +668,22 @@
         @media (max-width:1023px){ .ws-panel { padding-bottom: 150px; } main { padding-bottom: 96px; } }
         #optionsContainer .gf-radio { margin-top:11px; }
         .gf-btn.btn-primary { background:#0052CC; box-shadow:0 6px 16px rgba(0,82,204,.25); }
+
+        /* Bulk upload */
+        .gf-tabs { display:flex; gap:4px; padding:5px; background:#eef2f7; border-radius:14px; }
+        .gf-tabs button { flex:1; height:44px; border:0; border-radius:10px; background:transparent; color:#475569; font-size:15px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; }
+        .gf-tabs button[aria-selected="true"] { background:#fff; color:#0052CC; box-shadow:0 1px 4px rgba(15,23,42,.12); }
+        .gf-drop.is-over { background:#eef4ff; border-color:#0052CC; }
+        .gf-drop { display:block; }
+        .gf-drop:focus-within { outline:3px solid rgba(0,82,204,.35); }
+        #bulkJsonText { box-sizing:border-box; width:100%; min-height:220px; padding:14px; border:1px solid #cbd5e1; border-radius:12px; font:13px/1.55 ui-monospace,Menlo,Consolas,monospace; resize:vertical; }
+        #bulkJsonText:focus { outline:0; border-color:#0052CC; box-shadow:0 0 0 4px rgba(0,82,204,.12); }
+        #bulkErrors { margin-top:14px; padding:14px 16px; border-radius:12px; background:#fef2f2; color:#b91c1c; font-size:14px; max-height:220px; overflow:auto; white-space:pre-line; }
+        #bulkFormat { margin-top:14px; font-size:14px; color:#475569; }
+        #bulkFormat summary { cursor:pointer; font-weight:700; color:#0052CC; }
+        #bulkFormat pre { margin:10px 0; padding:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; overflow:auto; font-size:12px; }
+        .gf-q-image { display:flex; align-items:flex-start; gap:10px; margin-top:12px; }
+        .gf-q-image img { max-width:min(100%,360px); max-height:220px; border-radius:12px; border:1px solid #e2e8f0; }
 </style>
 </head>
 <body class="bg-brand-light text-slate-800 font-sans antialiased">
@@ -982,11 +998,40 @@
                                 </div>
                             </div>
 
+                            <!-- How to add questions -->
+                            <div class="gf-tabs" role="tablist" aria-label="How to add questions">
+                                <button type="button" role="tab" id="modeManualBtn" aria-selected="true" onclick="setQuestionMode('manual')"><i class="ph ph-pencil-simple"></i> Add manually</button>
+                                <button type="button" role="tab" id="modeBulkBtn" aria-selected="false" onclick="setQuestionMode('bulk')"><i class="ph ph-upload-simple"></i> Bulk upload</button>
+                            </div>
+
+                            <div id="bulkPanel" class="gf-card hidden">
+                                <h3 class="gf-h"><i class="ph ph-brackets-curly"></i> Upload questions as JSON</h3>
+                                <p class="gf-sub">Choose a file or paste the JSON. The questions are added below so you can check them before saving.</p>
+                                <label class="gf-drop" id="bulkDrop">
+                                    <i class="ph ph-file-arrow-up big"></i>
+                                    <p id="bulkFileName">Choose a JSON file or drop it here</p>
+                                    <small>.json, up to 5 MB</small>
+                                    <input id="bulkFile" type="file" accept=".json,application/json" class="sr-only">
+                                </label>
+                                <label class="gf-label" for="bulkJsonText" style="display:block;margin-top:20px;">Or paste JSON</label>
+                                <textarea id="bulkJsonText" spellcheck="false" placeholder='[ { "question": "...", "options": [ ... ], "answer": "B" } ]'></textarea>
+                                <div id="bulkErrors" class="hidden" role="alert"></div>
+                                <div class="flex flex-wrap items-center gap-3 mt-4">
+                                    <button type="button" class="gf-btn gf-btn-primary" onclick="importBulkQuestions()">Add questions</button>
+                                    <button type="button" class="gf-btn gf-btn-ghost" onclick="downloadBulkTemplate()">Download template</button>
+                                </div>
+                                <details id="bulkFormat">
+                                    <summary>Expected format</summary>
+                                    <pre id="bulkSample"></pre>
+                                    <p><b>question</b>, <b>options</b> (2 to 6) and <b>answer</b> are required. The answer is the key of the correct option. <b>explanation</b> and <b>image</b> (a web link) are optional.</p>
+                                </details>
+                            </div>
+
                             <!-- Question cards are inserted here -->
                             <div id="examSetQuestionsContainer" class="flex flex-col gap-5"></div>
                             <div id="examEmptyState" class="gf-empty hidden">No questions yet. Add your first question below.</div>
 
-                            <button type="button" class="gf-add-question" onclick="addQuestionRow()">
+                            <button type="button" id="examAddQuestionBtn" class="gf-add-question" onclick="addQuestionRow()">
                                 <i class="ph ph-plus-circle text-2xl"></i> Add question
                             </button>
                         </div>
@@ -3221,6 +3266,7 @@ function showExamEditor() {
   document.querySelectorAll('.section-container').forEach(el => el.classList.add('hidden'));
   const sec = document.getElementById('examEditorSection');
   if (sec) sec.classList.remove('hidden');
+  resetBulkUpload();
   const t = document.getElementById('pageTitle');
   if (t) t.innerText = 'Exam Editor';
   const main = document.querySelector('main');
@@ -3331,7 +3377,8 @@ function readExamRow(row) {
     question: s.question.root.innerHTML,
     options: s.options.map(o => o.root.innerHTML),
     correctIndex,
-    explanation: s.explanation.root.innerHTML
+    explanation: s.explanation.root.innerHTML,
+    image: row.dataset.image || ''
   };
 }
 
@@ -3397,6 +3444,7 @@ function addQuestionRow(data, afterRow) {
   if (d) {
     if (d.question) store.question.root.innerHTML = d.question;
     if (d.explanation) store.explanation.root.innerHTML = d.explanation;
+    setExamCardImage(card, d.image || '');
   }
 
   const srcOpts = d && Array.isArray(d.options) ? d.options : [];
@@ -3451,6 +3499,256 @@ function addQuestionRow(data, afterRow) {
     markExamDirty();
   }
   return card;
+}
+
+/* ================= Bulk upload ================= */
+const BULK_MAX_BYTES = 5 * 1024 * 1024;
+const BULK_SAMPLE = [{
+  question: "<p>What is 2 + 2?</p>",
+  options: [
+    { key: "A", text: "<p>3</p>" },
+    { key: "B", text: "<p>4</p>" },
+    { key: "C", text: "<p>2</p>" },
+    { key: "D", text: "<p>5</p>" }
+  ],
+  answer: "B",
+  explanation: "<p>2 + 2 is 4</p>",
+  image: ""
+}];
+
+function isBlankExamCard(card) {
+  const s = quillEditors[card.getAttribute('data-row-id')];
+  return !!s && !card.dataset.image && ![s.question, s.explanation, ...s.options].some(examEditorHasContent);
+}
+
+function removeBlankExamCards() {
+  document.querySelectorAll('#examSetQuestionsContainer .question-row').forEach(card => {
+    if (!isBlankExamCard(card)) return;
+    delete quillEditors[card.getAttribute('data-row-id')];
+    card.remove();
+  });
+  renumberExamCards();
+}
+
+function setQuestionMode(mode) {
+  const bulk = mode === 'bulk';
+  document.getElementById('bulkPanel').classList.toggle('hidden', !bulk);
+  document.getElementById('examAddQuestionBtn').classList.toggle('hidden', bulk);
+  document.getElementById('modeBulkBtn').setAttribute('aria-selected', String(bulk));
+  document.getElementById('modeManualBtn').setAttribute('aria-selected', String(!bulk));
+  if (bulk) removeBlankExamCards();
+}
+
+function resetBulkUpload() {
+  document.getElementById('bulkJsonText').value = '';
+  document.getElementById('bulkFile').value = '';
+  document.getElementById('bulkFileName').textContent = 'Choose a JSON file or drop it here';
+  showBulkErrors([]);
+  setQuestionMode('manual');
+}
+
+function showBulkErrors(errors) {
+  const box = document.getElementById('bulkErrors');
+  const shown = errors.slice(0, 20);
+  if (errors.length > 20) shown.push(`…and ${errors.length - 20} more.`);
+  box.textContent = errors.length ? `Nothing was added. Fix these and try again:\n${shown.join('\n')}` : '';
+  box.classList.toggle('hidden', !errors.length);
+}
+
+// Imported HTML is rebuilt from an allow-list so a file cannot run scripts in the page.
+function cleanImportedHtml(input) {
+  const raw = String(input ?? '').trim();
+  if (!raw) return '';
+  const source = new DOMParser().parseFromString(raw.replace(/>\s*\n\s*</g, '><').replace(/\r?\n/g, '<br>'), 'text/html').body;
+  const inline = ['STRONG','B','EM','I','U','S','SUB','SUP','A','IMG','SPAN','CODE'];
+  const blocks = ['P','H1','H2','H3','H4','BLOCKQUOTE','PRE','UL','OL','LI'];
+  const drop = ['SCRIPT','STYLE','IFRAME','OBJECT','EMBED','TEMPLATE','SVG','MATH','NOSCRIPT'];
+  const out = document.createElement('div');
+  let line = null; // paragraph collecting loose inline content
+
+  function copy(node, parent) {
+    if (node.nodeType === 3) {
+      if (!node.textContent.trim() && parent === out) return;
+      target(parent).appendChild(document.createTextNode(node.textContent));
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const tag = node.tagName.toUpperCase();
+    if (drop.includes(tag)) return;
+    if (tag === 'BR') {
+      if (parent === out) { line = null; return; }
+      if (parent.tagName === 'P') { // Quill needs separate paragraphs for new lines
+        const next = document.createElement('p');
+        parent.after(next);
+        return next;
+      }
+      parent.appendChild(document.createTextNode(' '));
+      return;
+    }
+    let el = null;
+    if (inline.includes(tag) || blocks.includes(tag)) {
+      el = document.createElement(tag.toLowerCase());
+      if (tag === 'IMG') {
+        const src = node.getAttribute('src') || '';
+        if (!/^(https?:|data:image\/(png|jpe?g|gif|webp);)/i.test(src)) return;
+        el.src = src;
+        el.alt = node.getAttribute('alt') || '';
+      }
+      if (tag === 'A') {
+        const href = node.getAttribute('href') || '';
+        if (/^(https?:|mailto:)/i.test(href)) el.href = href;
+      }
+    }
+    if (blocks.includes(tag)) {
+      line = null;
+      (parent.tagName === 'UL' || parent.tagName === 'OL' ? parent : out).appendChild(el);
+      walk(node, el);
+      line = null;
+    } else if (el) {
+      target(parent).appendChild(el);
+      walk(node, el);
+    } else { // unsupported tag: keep its text
+      const isRow = ['DIV','TR','TABLE','H5','H6'].includes(tag);
+      if (isRow) line = null;
+      walk(node, parent);
+      if (['TD','TH'].includes(tag)) target(parent).appendChild(document.createTextNode(' '));
+      if (isRow) line = null;
+    }
+  }
+  function target(parent) {
+    if (parent !== out) return parent;
+    if (!line) { line = document.createElement('p'); out.appendChild(line); }
+    return line;
+  }
+  function walk(from, to) {
+    from.childNodes.forEach(child => { to = copy(child, to) || to; });
+  }
+  walk(source, out);
+  return out.innerHTML;
+}
+
+function hasVisibleContent(html) {
+  const d = new DOMParser().parseFromString(html, 'text/html').body;
+  return !!(d.textContent.trim() || d.querySelector('img'));
+}
+
+function parseBulkQuestions(text) {
+  let data;
+  try {
+    data = JSON.parse(text.replace(/^\uFEFF/, '').trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
+  } catch (e) {
+    return { errors: [`This is not valid JSON. ${e.message}`] };
+  }
+  const list = Array.isArray(data) ? data : data && data.questions;
+  if (!Array.isArray(list) || !list.length) return { errors: ['Expected a list of questions: [ { ... }, { ... } ]'] };
+
+  const errors = [], questions = [];
+  list.forEach((q, i) => {
+    const fail = msg => errors.push(`Question ${i + 1}: ${msg}`);
+    if (!q || typeof q !== 'object') return fail('must be an object.');
+
+    const question = cleanImportedHtml(q.question);
+    if (typeof q.question !== 'string' || !hasVisibleContent(question)) fail('"question" is missing.');
+
+    if (!Array.isArray(q.options) || q.options.length < EX_MIN_OPTS || q.options.length > EX_MAX_OPTS) {
+      return fail(`"options" must have ${EX_MIN_OPTS} to ${EX_MAX_OPTS} items.`);
+    }
+    const options = q.options.map((o, n) => {
+      const isObj = o && typeof o === 'object';
+      const value = isObj ? o.text : o;
+      return {
+        key: String((isObj && o.key) || String.fromCharCode(65 + n)).trim().toUpperCase(),
+        raw: String(value ?? '').trim(),
+        html: cleanImportedHtml(value)
+      };
+    });
+    if (options.some(o => !hasVisibleContent(o.html))) fail('every option needs "text".');
+    if (new Set(options.map(o => o.key)).size !== options.length) fail('option keys must be different.');
+
+    const answer = String(q.answer ?? '').trim();
+    let correctIndex = options.findIndex(o => o.key === answer.toUpperCase());
+    if (correctIndex < 0) correctIndex = options.findIndex(o => o.raw === answer);
+    if (!answer || correctIndex < 0) fail('"answer" must match one of the option keys.');
+
+    const image = String(q.image ?? q.questionImage ?? '').trim();
+    if (image && !/^https?:\/\//i.test(image)) fail('"image" must be a web link starting with http, or empty.');
+
+    const explanation = cleanImportedHtml(q.explanation);
+    questions.push({
+      question,
+      options: options.map(o => o.html),
+      correctIndex,
+      explanation: hasVisibleContent(explanation) ? explanation : '',
+      image
+    });
+  });
+  return errors.length ? { errors } : { errors, questions };
+}
+
+function importBulkQuestions() {
+  const box = document.getElementById('bulkJsonText');
+  if (!box.value.trim()) return showBulkErrors(['Choose a file or paste some JSON first.']);
+  const { errors, questions } = parseBulkQuestions(box.value);
+  showBulkErrors(errors);
+  if (errors.length) return;
+
+  removeBlankExamCards();
+  const cards = questions.map(q => addQuestionRow(q));
+  box.value = '';
+  document.getElementById('bulkFile').value = '';
+  document.getElementById('bulkFileName').textContent = 'Choose a JSON file or drop it here';
+  setQuestionMode('manual');
+  setActiveExamCard(null);
+  markExamDirty();
+  showStatus(`${cards.length} question${cards.length === 1 ? '' : 's'} added. Check them, then save the exam set.`, 'info');
+  cards[0].scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function readBulkFile(file) {
+  if (!file) return;
+  if (file.size > BULK_MAX_BYTES) return showBulkErrors(['The file is larger than 5 MB.']);
+  try {
+    document.getElementById('bulkJsonText').value = await file.text();
+  } catch (e) {
+    return showBulkErrors(['The file could not be read.']);
+  }
+  document.getElementById('bulkFileName').textContent = file.name;
+  showBulkErrors(parseBulkQuestions(document.getElementById('bulkJsonText').value).errors);
+  markExamDirty();
+}
+
+function downloadBulkTemplate() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(BULK_SAMPLE, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'questions-template.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('bulkSample').textContent = JSON.stringify(BULK_SAMPLE, null, 2);
+  const file = document.getElementById('bulkFile');
+  const drop = document.getElementById('bulkDrop');
+  file.addEventListener('change', () => readBulkFile(file.files[0]));
+  ['dragenter', 'dragover'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.add('is-over'); }));
+  ['dragleave', 'drop'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.remove('is-over'); }));
+  drop.addEventListener('drop', e => readBulkFile(e.dataTransfer.files[0]));
+  document.getElementById('bulkJsonText').addEventListener('input', () => { showBulkErrors([]); markExamDirty(); });
+});
+
+// Question image preview on a card
+function setExamCardImage(card, url) {
+  card.querySelector('.gf-q-image')?.remove();
+  delete card.dataset.image;
+  if (!url) return;
+  card.dataset.image = url;
+  const wrap = document.createElement('div');
+  wrap.className = 'gf-q-image';
+  wrap.innerHTML = '<img alt="Question image"><button type="button" class="gf-icon-btn danger" title="Remove image"><i class="ph ph-x"></i></button>';
+  wrap.querySelector('img').src = url;
+  wrap.querySelector('button').addEventListener('click', () => { setExamCardImage(card, ''); markExamDirty(); });
+  card.querySelector('[data-mount="question"]').closest('.gf-rte').after(wrap);
 }
 
 async function openCreateExamSetModal() {
@@ -3593,6 +3891,12 @@ function attachImageHandlerToQuill(quillInstance) {
   if (!faculty) { showStatus('Please enter the Faculty.', 'error'); facultyEl.focus(); return; }
   if (!department) { showStatus('Please enter the Department.', 'error'); deptEl.focus(); return; }
 
+  if (document.getElementById('bulkJsonText').value.trim()) {
+    setQuestionMode('bulk');
+    showStatus('You have JSON that is not added yet. Press "Add questions" or clear the box.', 'error');
+    return;
+  }
+
   // Collect questions supporting Quill rows and legacy textarea rows
   const container = document.getElementById('examSetQuestionsContainer');
   const rows = container ? Array.from(container.querySelectorAll('.question-row')) : [];
@@ -3643,7 +3947,7 @@ function attachImageHandlerToQuill(quillInstance) {
           options: mappedOptions,
           answer: mappedOptions[correctPos].text,
           explanation: explanationHtml,
-          questionImage: ''
+          questionImage: row.dataset.image || ''
         });
 
       } else {
@@ -4136,7 +4440,8 @@ async function openEditExamSetModal(examSetId) {
         question: q.question || q.text || '',
         options: Array.isArray(q.options) ? q.options.map(o => (typeof o === 'object' ? (o.text || '') : o)) : [],
         answer: q.answer || '',
-        explanation: q.explanation || ''
+        explanation: q.explanation || '',
+        image: q.questionImage || q.image || ''
       });
     });
     setActiveExamCard(null);
