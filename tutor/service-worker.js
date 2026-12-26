@@ -1,5 +1,4 @@
-
-const CACHE_NAME = 'oau-community-hub-v4';
+const CACHE_NAME = 'oau-community-hub-v5';
 const OFFLINE_CACHE = 'oau-offline-reader-v1';
 
 const urlsToCache = [
@@ -74,19 +73,52 @@ const offlineCriticalResources = [
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css'
 ];
 
+// Ask the server whether the file changed, then save the latest copy.
+async function putFresh(cacheName, key, response) {
+  const cache = await caches.open(cacheName);
+  // Rebuild redirected responses so they can safely be served to page loads.
+  const copy = response.redirected
+    ? new Response(await response.blob(), { status: response.status, headers: response.headers })
+    : response;
+  await cache.put(key, copy);
+}
+
+// One missing file no longer stops the others from being cached.
+function precache(cacheName, urls) {
+  return Promise.allSettled(
+    urls.map(async url => {
+      const response = await fetch(url, { cache: 'reload' });
+      if (!response.ok) throw new Error(url + ' ' + response.status);
+      await putFresh(cacheName, url, response);
+    })
+  );
+}
+
+// Re-check every cached same-origin file: replace updated ones, drop deleted ones.
+async function refreshCaches() {
+  for (const cacheName of [CACHE_NAME, OFFLINE_CACHE]) {
+    const cache = await caches.open(cacheName);
+    for (const request of await cache.keys()) {
+      if (new URL(request.url).origin !== self.location.origin) continue;
+      try {
+        const response = await fetch(request.url, { cache: 'no-cache' });
+        if (response.status === 200) {
+          await putFresh(cacheName, request, response);
+        } else if (response.status === 404 || response.status === 410) {
+          await cache.delete(request);
+        }
+      } catch (error) {
+        // Offline: keep the saved copy.
+      }
+    }
+  }
+}
+
 self.addEventListener('install', event => {
   event.waitUntil(
     Promise.all([
-      caches.open(CACHE_NAME).then(cache => {
-        return cache.addAll(urlsToCache).catch(error => {
-          console.log('Cache addAll error:', error);
-        });
-      }),
-      caches.open(OFFLINE_CACHE).then(cache => {
-        return cache.addAll(offlineCriticalResources).catch(error => {
-          console.log('Offline cache error:', error);
-        });
-      })
+      precache(CACHE_NAME, urlsToCache),
+      precache(OFFLINE_CACHE, offlineCriticalResources)
     ])
   );
 
@@ -135,7 +167,7 @@ self.addEventListener('fetch', event => {
   }
 
   if (request.destination === 'empty' || request.method === 'GET') {
-    event.respondWith(handleNetworkRequest(request));
+    event.respondWith(handleNetworkRequest(event));
     return;
   }
 
@@ -184,29 +216,38 @@ async function handleDocumentRequest(request) {
   }
 }
 
-async function handleNetworkRequest(request) {
+async function handleNetworkRequest(event) {
+  const { request } = event;
   const cacheKey = request.url;
 
+  // Keeps running after a timeout, so a slow reply still updates the cache.
+  const network = fetch(request, { cache: 'no-cache' }).then(async response => {
+    if (response.status === 200) {
+      const cacheName = shouldCacheInOffline(cacheKey) ? OFFLINE_CACHE : CACHE_NAME;
+      await putFresh(cacheName, cacheKey, response.clone()).catch(() => {});
+    }
+    return response;
+  });
+  event.waitUntil(network.catch(() => {}));
+
   try {
-    const networkResponse = await Promise.race([
-      fetch(request),
+    return await Promise.race([
+      network,
       new Promise((resolve, reject) =>
         setTimeout(() => reject(new Error('Network timeout')), 5000)
       )
     ]);
-
-    if (networkResponse && networkResponse.status === 200) {
-      const cacheName = shouldCacheInOffline(request.url) ? OFFLINE_CACHE : CACHE_NAME;
-      const cache = await caches.open(cacheName);
-      cache.put(cacheKey, networkResponse.clone());
-      return networkResponse;
-    }
-
-    return networkResponse;
   } catch (error) {
     const cachedResponse = await caches.match(cacheKey);
     if (cachedResponse) {
       return cachedResponse;
+    }
+
+    // Nothing saved yet: give a slow connection the chance to finish.
+    try {
+      return await network;
+    } catch (networkError) {
+      // Fall through to the offline responses below.
     }
 
     const offlineResponse = await caches.match(cacheKey, {
@@ -315,6 +356,10 @@ self.addEventListener('message', event => {
     caches.keys().then(cacheNames => {
       cacheNames.forEach(cacheName => caches.delete(cacheName));
     });
+  }
+
+  if (type === 'REFRESH_CACHE') {
+    event.waitUntil(refreshCaches());
   }
 
   if (type === 'PRECACHE_OFFLINE') {
