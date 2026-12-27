@@ -47,6 +47,24 @@ button,input{font:inherit}
 #name{font-size:13px}
 .profile-sub{font-size:10px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
 @media(max-width:640px){#exams{grid-template-columns:1fr}.course-card{padding:13px}#q{font-size:15px}.opt{padding:12px}}
+/* Course picker: persistent action bar, paginated catalogue and loading states */
+#select{padding-bottom:112px!important}
+#courseActionBar{position:fixed;z-index:45;left:0;right:0;bottom:0;background:rgba(255,255,255,.97);backdrop-filter:blur(12px);border-top:1px solid #e5eaf2;box-shadow:0 -8px 28px rgba(15,23,42,.08);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+#courseActionInner{max-width:896px;margin:0 auto;display:flex;align-items:center;gap:12px}
+#courseActionInner .primary{flex:1;min-height:46px;border-radius:13px;font-weight:750}
+#pagination{display:flex;align-items:center;justify-content:center;gap:12px;margin:18px 0 4px}
+.page-btn{border:1px solid #dbe3ef;background:#fff;border-radius:10px;padding:8px 13px;font-size:12px;font-weight:700;color:#334155}
+.page-btn:disabled{opacity:.4;cursor:not-allowed}
+#courseLoad{margin-top:12px}
+#courseProgress{height:6px;background:#e9eef7;border-radius:99px;overflow:hidden}
+#courseProgressFill{height:100%;width:0;background:linear-gradient(90deg,#2457d6,#60a5fa);transition:width .25s}
+.action-spinner{display:inline-block;width:15px;height:15px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:8px}
+@keyframes spin{to{transform:rotate(360deg)}}
+#creditModal{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:16px;background:rgba(15,23,42,.56);backdrop-filter:blur(4px)}
+#creditModal .modal-card{width:min(100%,460px);max-height:90vh;overflow:auto;background:#fff;border-radius:22px;padding:22px;box-shadow:0 24px 80px rgba(15,23,42,.25)}
+.modal-status{font-size:12px;line-height:1.55;border-radius:10px;padding:11px;margin-top:12px}
+@media(max-width:480px){#courseActionInner{gap:8px}#courseActionInner .primary{min-height:44px}}
+
 
 </style>
 </head>
@@ -67,10 +85,22 @@ button,input{font:inherit}
 <li class="flex gap-3"><span class="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0"><i class="fa-solid fa-lightbulb"></i></span><span><b class="block">Learn from mistakes</b><span class="text-sm text-gray-600">You see the correct answer and its solution before moving on.</span></span></li>
 <li class="flex gap-3"><span class="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0"><i class="fa-solid fa-flag-checkered"></i></span><span><b class="block">End when you like</b><span class="text-sm text-gray-600">The session also ends when your points run out.</span></span></li>
 </ul><button class="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold mt-4" id="understand">I understand, proceed</button></section>
-<section id="select" class="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 sm:p-8 mb-6" hidden>
-<h2 class="text-lg font-extrabold mb-2">Choose your exam or course</h2>
-<input id="search" type="search" placeholder="Search exams or courses" aria-label="Search exams or courses" class="w-full rounded-xl border border-gray-200 p-3">
-<div id="exams"></div><button class="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold mt-4" id="start" disabled>Start session</button></section>
+<section id="select" class="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 sm:p-7 mb-6" hidden>
+<div class="flex items-start justify-between gap-3"><div><h2 class="text-lg font-extrabold mb-1">Choose your exam or course</h2><p class="text-xs text-slate-500">Select a course to begin your streak practice.</p></div><span id="courseCount" class="text-[11px] font-bold text-blue-700 bg-blue-50 rounded-full px-3 py-1.5 whitespace-nowrap">0 courses</span></div>
+<input id="search" type="search" placeholder="Search by course code or title" aria-label="Search exams or courses" class="w-full rounded-xl border border-gray-200 p-3 mt-4">
+<div id="courseLoad" hidden><div class="flex justify-between text-[11px] text-slate-500 mb-2"><span id="courseLoadText">Loading courses…</span><b id="courseLoadPct">0%</b></div><div id="courseProgress"><div id="courseProgressFill"></div></div></div>
+<div id="exams"></div><div id="pagination" hidden><button id="prevPage" class="page-btn" type="button"><i class="fa-solid fa-chevron-left mr-1"></i>Previous</button><span id="pageInfo" class="text-xs font-semibold text-slate-500"></span><button id="nextPage" class="page-btn" type="button">Next<i class="fa-solid fa-chevron-right ml-1"></i></button></div>
+</section>
+<div id="courseActionBar" hidden><div id="courseActionInner"><div class="min-w-0 flex-1"><p id="selectedCourseLabel" class="text-[11px] font-semibold text-slate-500 truncate">Select a course to continue</p><p class="text-[10px] text-slate-400">Your current balance: <b id="pickerPoints" class="text-slate-700">—</b></p></div><button id="buyCreditsOpen" type="button" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs font-bold text-amber-800 whitespace-nowrap"><i class="fa-solid fa-coins mr-1"></i>Get points</button><button class="primary px-5" id="start" disabled><span>Start session</span></button></div></div>
+<div id="creditModal" hidden><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="creditModalTitle">
+<div class="flex items-start justify-between gap-3"><div class="flex items-center gap-3"><div class="w-11 h-11 rounded-2xl bg-amber-100 text-amber-600 grid place-items-center"><i class="fa-solid fa-coins text-xl"></i></div><div><h2 id="creditModalTitle" class="text-lg font-extrabold text-blue-950">Get more credit points</h2><p class="text-xs text-slate-500 mt-1">Purchase points using your personal wallet.</p></div></div><button id="closeCreditModal" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500" aria-label="Close"><i class="fa-solid fa-times"></i></button></div>
+<div class="grid grid-cols-2 gap-3 mt-5"><div class="rounded-xl bg-red-50 border border-red-100 p-3"><div class="text-[10px] font-bold uppercase tracking-wide text-red-600">Your points</div><div id="modalCurrentPoints" class="text-xl font-extrabold text-red-700 mt-1">—</div></div><div class="rounded-xl bg-blue-50 border border-blue-100 p-3"><div class="text-[10px] font-bold uppercase tracking-wide text-blue-700">Wallet balance</div><div id="walletBalance" class="text-xl font-extrabold text-blue-800 mt-1">Loading…</div></div></div>
+<div class="mt-4 rounded-xl border border-slate-200 p-4"><div class="flex items-center justify-between gap-2"><div><h3 class="font-extrabold text-sm text-slate-800">Buy credit points</h3><p class="text-[11px] text-slate-500 mt-1">Pay from your personal wallet balance.</p></div><span class="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded-full">INSTANT</span></div>
+<label for="creditAmount" class="block text-xs font-bold text-slate-700 mt-4 mb-2">Amount to spend (₦)</label><input id="creditAmount" type="number" min="1" step="1" placeholder="Enter amount" class="w-full rounded-xl border border-slate-300 px-4 py-3 font-bold focus:outline-none focus:ring-2 focus:ring-blue-200">
+<div class="grid grid-cols-2 gap-2 mt-3"><div class="rounded-lg bg-slate-50 p-3"><p class="text-[10px] text-slate-500">Points you'll receive</p><b id="creditQuote" class="text-sm text-blue-800">—</b></div><div class="rounded-lg bg-slate-50 p-3"><p class="text-[10px] text-slate-500">Wallet after purchase</p><b id="walletAfter" class="text-sm text-slate-800">—</b></div></div>
+<div id="creditStatus" class="modal-status bg-blue-50 text-blue-800">Checking your wallet…</div><button id="buyCreditsBtn" type="button" class="w-full mt-4 py-3 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-sm font-bold disabled:opacity-50" disabled>Buy points</button><button id="fundWalletBtn" type="button" class="hidden w-full mt-2 py-3 rounded-xl bg-emerald-600 text-white text-sm font-bold">Add funds with secure payment</button></div>
+<p class="rounded-xl bg-amber-50 border border-amber-100 p-3 mt-3 text-[11px] text-amber-900 leading-relaxed"><b>Wallet points are for platform use.</b> Purchased points cannot be withdrawn or converted to cash. Payment is securely initialized by ExamCompass through its payment provider.</p>
+</div></div>
 <section id="summary" hidden><div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 sm:p-8 mb-6 text-center"><i class="fa-solid fa-trophy text-4xl text-amber-400"></i><h2 class="text-2xl font-extrabold mt-2">Session summary</h2><p id="verdict" class="text-gray-600"></p></div>
 <div id="stats" class="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-6"></div>
 <div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 sm:p-8 mb-6"><h3 class="font-extrabold mb-2">What to do next</h3><ul id="advice" class="list-disc pl-5 text-sm text-gray-600 space-y-1"></ul></div>
@@ -146,7 +176,7 @@ function show(view) {
   scrollTo({top:0,behavior:'smooth'});
 }
 function status(currentPoints, currentStreak) {
-  $('points').textContent = Number(currentPoints).toFixed(1);
+  $('points').textContent = Number(currentPoints).toFixed(1); if ($('pickerPoints')) $('pickerPoints').textContent = Number(currentPoints).toFixed(1);
   $('run').textContent = currentStreak + ' of 5';
   $('pct').textContent = $('beads').style.width = currentStreak * 20 + '%';
   $('score').textContent = right + ' of ' + total;
@@ -170,37 +200,157 @@ function setStudent(user) {
     avatar.innerHTML = `<img src="${escapeHtml(student.profilePic)}" alt="" class="w-full h-full object-cover rounded-2xl">`;
   }
 }
+let coursePage = 1;
+const COURSES_PER_PAGE = 10;
+let filteredCourses = [];
+let walletBalance = 0, walletRate = 1, walletReady = false;
+function setCourseLoading(percent, message) {
+  $('courseLoad').hidden = false;
+  $('courseLoadPct').textContent = `${percent}%`;
+  $('courseLoadText').textContent = message;
+  $('courseProgressFill').style.width = `${percent}%`;
+}
+function finishCourseLoading() {
+  setCourseLoading(100, 'Courses ready');
+  setTimeout(() => { $('courseLoad').hidden = true; }, 450);
+}
 async function loadInitialData() {
-  $('exams').innerHTML = '<div class="col-span-full py-8 text-center text-sm text-slate-500"><i class="fa-solid fa-circle-notch fa-spin mr-2"></i>Loading your profile and practice courses…</div>';
+  $('exams').innerHTML = '<div class="col-span-full py-8 text-center text-sm text-slate-500"><i class="fa-solid fa-circle-notch fa-spin mr-2"></i>Preparing your course catalogue…</div>';
   $('start').disabled = true;
+  $('courseActionBar').hidden = false;
+  setCourseLoading(8, 'Connecting securely…');
   try {
-    const [profile, catalogue] = await Promise.all([api('/me'), api('/exams')]);
-    setStudent(profile.user);
+    setCourseLoading(28, 'Fetching your student profile…');
+    const profilePromise = api('/me');
+    setCourseLoading(52, 'Retrieving available examination courses…');
+    const cataloguePromise = api('/exams');
+    const [profile, catalogue] = await Promise.all([profilePromise, cataloguePromise]);
+    setCourseLoading(84, 'Organising courses and question sets…');
+    setStudent(profile.user || profile);
     status(points,0);
+    $('pickerPoints').textContent = points.toFixed(1);
     EXAMS = catalogue.courses || [];
+    coursePage = 1;
     listExams();
     if (!EXAMS.length) $('exams').innerHTML = '<div class="col-span-full rounded-xl bg-slate-50 border border-slate-200 p-5 text-center text-sm text-slate-500">No practice questions are available yet. Please check back soon.</div>';
+    finishCourseLoading();
   } catch(error) {
-    $('exams').innerHTML = `<div class="col-span-full rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">${escapeHtml(error.message)}<button id="retryLoad" class="block mt-3 font-bold underline">Try again</button></div>`;
+    $('courseLoad').hidden = true;
+    $('exams').innerHTML = `<div class="col-span-full rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">${escapeHtml(error.message)}<button id="retryLoad" class="block mt-3 font-bold underline"> <i class="fa-solid fa-rotate-right mr-1"></i>Try again</button></div>`;
     $('retryLoad')?.addEventListener('click', loadInitialData);
   }
 }
 function listExams() {
   const term = $('search').value.trim().toLowerCase();
-  const found = EXAMS.filter(x => [x.name,x.title,...(x.examSetTitles||[])].join(' ').toLowerCase().includes(term));
+  filteredCourses = EXAMS.filter(x => [x.courseCode,x.name,x.title,...(x.examSetTitles||[])].join(' ').toLowerCase().includes(term));
+  const pages = Math.max(1,Math.ceil(filteredCourses.length/COURSES_PER_PAGE));
+  coursePage = Math.min(Math.max(1,coursePage),pages);
+  const first = (coursePage-1)*COURSES_PER_PAGE;
+  const visible = filteredCourses.slice(first,first+COURSES_PER_PAGE);
+  $('courseCount').textContent = `${filteredCourses.length} course${filteredCourses.length===1?'':'s'}`;
   $('exams').innerHTML = '';
-  if (!found.length) {
-    $('exams').innerHTML = '<p class="col-span-full py-5 text-center text-sm text-slate-500">No course matches your search.</p>';
-    return;
-  }
-  found.forEach(course => {
+  if (!visible.length) $('exams').innerHTML = '<p class="col-span-full py-5 text-center text-sm text-slate-500">No course matches your search.</p>';
+  visible.forEach(course => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'course-card' + (course === exam ? ' selected' : '');
     b.innerHTML = `<span class="flex items-center justify-between gap-2"><span class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-blue-50 text-blue-700"><i class="fa-solid fa-book-open"></i></span><span class="text-[11px] font-semibold text-blue-700 bg-blue-50 rounded-full px-2.5 py-1">${Number(course.questionCount||0)} questions</span></span><span class="text-[11px] font-extrabold tracking-wide text-slate-500">${escapeHtml(course.courseCode || course.name || '')}</span><span class="course-title">${escapeHtml(course.title || course.name)}</span><span class="course-meta"><span>${(course.examSetTitles||[]).length} exam set${(course.examSetTitles||[]).length===1?'':'s'} combined</span><i class="fa-solid fa-arrow-right"></i></span>`;
-    b.onclick = () => { exam = course; $('start').disabled = false; listExams(); };
+    b.onclick = () => { exam = course; $('start').disabled = false; $('selectedCourseLabel').textContent = `${course.courseCode || course.name || 'Course'} · ${course.title || course.name}`; listExams(); };
     $('exams').append(b);
   });
+  $('pagination').hidden = pages <= 1;
+  $('pageInfo').textContent = `Page ${coursePage} of ${pages}`;
+  $('prevPage').disabled = coursePage <= 1;
+  $('nextPage').disabled = coursePage >= pages;
+}
+function setBusy(button, busy, label) {
+  if (!button) return;
+  if (busy) {
+    if (!button.dataset.originalHtml) button.dataset.originalHtml = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = `<span class="action-spinner" aria-hidden="true"></span>${label || 'Please wait…'}`;
+  } else {
+    button.innerHTML = button.dataset.originalHtml || button.innerHTML;
+    button.disabled = button.id === 'start' ? !exam : false;
+    delete button.dataset.originalHtml;
+  }
+}
+function openCreditModal() {
+  $('creditModal').hidden = false;
+  $('modalCurrentPoints').textContent = Number(points).toFixed(1);
+  $('walletBalance').textContent = 'Loading…';
+  $('creditStatus').textContent = 'Checking your personal wallet…';
+  $('creditStatus').className = 'modal-status bg-blue-50 text-blue-800';
+  initializeWalletPurchase();
+}
+function closeCreditModal() { $('creditModal').hidden = true; }
+function walletToken() { return getToken() || localStorage.getItem('student_jwt_token') || ''; }
+function walletStatus(message,type='info') {
+  $('creditStatus').textContent = message;
+  $('creditStatus').className = 'modal-status ' + (type==='error'?'bg-red-50 text-red-700':type==='success'?'bg-emerald-50 text-emerald-700':'bg-blue-50 text-blue-800');
+}
+function updateWalletQuote() {
+  const amount = Number($('creditAmount').value) || 0;
+  const buy = $('buyCreditsBtn'), fund = $('fundWalletBtn');
+  $('creditQuote').textContent = amount>0 ? `${Math.floor(amount/walletRate).toLocaleString('en-NG')} points` : '—';
+  $('walletAfter').textContent = amount>0 ? `₦${(walletBalance-amount).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})}` : '—';
+  const enough = amount>0 && amount<=walletBalance;
+  buy.disabled = !walletReady || !enough;
+  fund.classList.toggle('hidden', !(amount>walletBalance));
+  if (amount>walletBalance) walletStatus(`Your wallet is short by ₦${(amount-walletBalance).toLocaleString('en-NG')}. Add funds securely to continue.`,'info');
+  else if (enough) walletStatus('Your wallet has enough funds. Confirm the purchase to add credit points.','success');
+}
+async function initializeWalletPurchase() {
+  walletReady = false;
+  const token = walletToken();
+  if (!token) { $('walletBalance').textContent='Sign in required'; walletStatus('Please sign in again to access your personal wallet.','error'); return; }
+  $('buyCreditsBtn').disabled = true;
+  try {
+    const response = await fetch(`${API_BASE}/api/wallet`,{headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},credentials:'include'});
+    const data = await response.json().catch(()=>({}));
+    if (!response.ok) throw new Error(data.message||data.error||`Wallet request failed (${response.status})`);
+    const wallet = data.data || data.wallet || data;
+    walletBalance = Number(wallet.nonWithdrawableBalance ?? wallet.walletBalance ?? wallet.balance ?? 0) || 0;
+    walletRate = Number(student?.creditPointPrice ?? student?.pointPrice ?? wallet.creditPointPrice ?? wallet.pointPrice ?? 1) || 1;
+    walletReady = true;
+    $('walletBalance').textContent = `₦${walletBalance.toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+    $('creditAmount').oninput = updateWalletQuote;
+    updateWalletQuote();
+  } catch(error) { $('walletBalance').textContent='Unavailable'; walletStatus(`${error.message} You can still add funds through your personal wallet.`,'error'); }
+}
+async function purchaseCredits() {
+  const amount = Number($('creditAmount').value), token = walletToken();
+  if (!walletReady || !Number.isFinite(amount) || amount<=0 || amount>walletBalance) return;
+  const btn=$('buyCreditsBtn'); setBusy(btn,true,'Processing purchase…');
+  try {
+    const response=await fetch(`${API_BASE}/api/wallet/points/purchase`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},credentials:'include',body:JSON.stringify({amount})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(result.message||result.error||`Purchase failed (${response.status})`);
+    walletStatus(result.message||'Purchase successful. Refreshing your credit balance…','success');
+    const profileRes=await fetch(`${API_BASE}/api/auth/me`,{headers:{Authorization:`Bearer ${token}`},credentials:'include'});
+    const profileData=await profileRes.json().catch(()=>({}));
+    if(profileRes.ok) setStudent(profileData.user||profileData);
+    else {
+      const returned=result.creditPoints??result.points??result.data?.creditPoints??result.data?.points;
+      if(Number.isFinite(Number(returned))) points=Number(returned);
+    }
+    status(points,streak); $('pickerPoints').textContent=points.toFixed(1); $('modalCurrentPoints').textContent=points.toFixed(1);
+    walletStatus('Credit points purchased successfully. Your balance has been refreshed.','success');
+  } catch(error) { walletStatus(error.message||'Unable to complete the purchase.','error'); }
+  finally { btn.innerHTML='<span>Buy points</span>'; btn.disabled=!(walletReady && Number($('creditAmount').value)>0 && Number($('creditAmount').value)<=walletBalance); }
+}
+async function fundWallet() {
+  const amount=Number($('creditAmount').value), token=walletToken();
+  if(!Number.isFinite(amount)||amount<=walletBalance) return;
+  const btn=$('fundWalletBtn'); setBusy(btn,true,'Preparing secure payment…');
+  try {
+    const response=await fetch(`${API_BASE}/api/wallet/fund/initialize`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},credentials:'include',body:JSON.stringify({amount:Math.max(100,Math.ceil(amount-walletBalance)),callbackUrl:`${location.origin}/personal-wallet.html?walletPayment=return`})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(result.message||result.error||`Funding request failed (${response.status})`);
+    const payload=result.data||result, checkout=payload.authorization_url||payload.authorizationUrl||payload.checkoutUrl||payload.paymentUrl;
+    if(!checkout) throw new Error('The payment provider did not return a checkout link.');
+    location.href=checkout;
+  } catch(error) { walletStatus(error.message||'Unable to initialize wallet funding.','error'); btn.disabled=false; btn.innerHTML='<span>Add funds with secure payment</span>'; }
 }
 function showQuestion(question) {
   current = question;
@@ -229,7 +379,7 @@ function showQuestion(question) {
 async function next() {
   $('msg').textContent = '';
   $('next').disabled = true;
-  if (points < COST) { finish('Your points have run out.'); $('next').disabled = false; return; }
+  if (points < COST) { finish('Your points have run out.'); openCreditModal(); $('next').disabled = false; return; }
   if (!queue.length) queue = [...pool].sort(() => Math.random() - 0.5);
   pending = queue.pop();
   if (!pending) { finish('There are no more questions in this course.'); $('next').disabled = false; return; }
@@ -305,7 +455,7 @@ function start() {
   right = total = run = best = earned = 0; missed = [];
   $('examName').textContent = exam.title || exam.name;
   $('msg').textContent = '';
-  if (points < COST) return finish('You do not have enough points to start.');
+  if (points < COST) { finish('You do not have enough points to start.'); openCreditModal(); return; }
   if (!pool.length) { $('msg').textContent = 'This course currently has no available questions.'; return; }
   next();
 }
