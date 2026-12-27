@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=0.851">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Streak quiz</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
@@ -77,6 +77,23 @@ body.has-action-bar{padding-bottom:calc(96px + env(safe-area-inset-bottom))!impo
 <button id="quit" hidden class="px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 font-semibold text-xs border border-amber-200">End session</button>
 </div></nav>
 <main class="max-w-4xl mx-auto pt-20 px-4">
+<section id="loginCard" class="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 sm:p-8 mb-6" hidden>
+<h2 class="text-xl font-extrabold">Log in to start your streak</h2>
+<p class="text-sm text-gray-600 mt-1">Use your ExamCompass account.</p>
+<form id="loginForm" class="mt-5">
+<label for="loginUser" class="block text-sm font-bold text-gray-700">Email, username or user ID</label>
+<input id="loginUser" type="text" required autocomplete="username" placeholder="e.g. ENG/2022/1234 or email@example.com" class="w-full rounded-xl border border-gray-200 p-3 mt-2 focus:outline-none focus:ring-2 focus:ring-blue-200">
+<label for="loginPass" class="block text-sm font-bold text-gray-700 mt-4">Password</label>
+<input id="loginPass" type="password" required autocomplete="current-password" placeholder="Enter your password" class="w-full rounded-xl border border-gray-200 p-3 mt-2 focus:outline-none focus:ring-2 focus:ring-blue-200">
+<p id="loginError" role="alert" class="rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm p-3 mt-4" hidden></p>
+<button id="loginBtn" type="submit" class="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold mt-4"><i class="fa-solid fa-right-to-bracket mr-2"></i>Log In</button>
+</form>
+<div class="border-t border-gray-100 mt-5 pt-4 text-center">
+<p class="text-xs text-gray-600 mb-3">Don't have an account?</p>
+<button id="registerBtn" type="button" class="w-full py-3.5 rounded-xl border border-gray-200 bg-white font-bold"><i class="fa-solid fa-user-plus mr-2"></i>Create Account</button>
+<a href="https://oau.examguard.com.ng/reset-password" class="inline-block mt-3 text-xs text-blue-600 underline">Forgot your password?</a>
+</div>
+</section>
 <section id="guide" class="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 sm:p-8 mb-6">
 <h1 class="text-xl font-extrabold mb-1">How the streak works</h1><p class="text-gray-500 mb-5">One question at a time, for as long as your points last.</p>
 <ul class="space-y-4">
@@ -143,7 +160,7 @@ let exam = null, run = 0, best = 0, earned = 0, missed = [], EXAMS = [], student
 const savePoints = () => {}; // The authoritative balance is stored on the backend.
 
 function getToken() {
-  const candidates = ['token','authToken','accessToken','userToken','jwt'];
+  const candidates = ['token','student_jwt_token','authToken','accessToken','userToken','jwt'];
   for (const key of candidates) {
     const value = localStorage.getItem(key) || sessionStorage.getItem(key);
     if (value && value !== 'undefined' && value !== 'null') return value;
@@ -165,6 +182,7 @@ async function api(path, method='GET', body=null) {
   const response = await fetch(`${API_BASE}/api/streak${path}`, {method,headers,credentials:'include', ...(body !== null ? {body:JSON.stringify(body)} : {})});
   const data = await response.json().catch(()=>({}));
   if (!response.ok) {
+    if (response.status === 401) requireLogin('Your session has expired. Please log in again.');
     if (response.status === 401) throw new Error('Your session has expired. Please sign in again, then reopen Streak Challenge.');
     throw new Error(data.message || data.error || 'Unable to load Streak Challenge data.');
   }
@@ -174,6 +192,7 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function show(view) {
+  $('loginCard').hidden = view !== 'guide' || !needsLogin;
   ['guide','select','quiz','summary'].forEach(v => $(v).hidden = v !== view);
   $('courseActionBar').hidden = view !== 'select';
   document.body.classList.toggle('has-action-bar', view === 'select');
@@ -239,7 +258,7 @@ async function loadInitialData() {
     listExams();
     if (!EXAMS.length) $('exams').innerHTML = '<div class="col-span-full rounded-xl bg-slate-50 border border-slate-200 p-5 text-center text-sm text-slate-500">No practice questions are available yet. Please check back soon.</div>';
     finishCourseLoading();
-    if (points < 5) openCreditModal();
+    if (points < COST) openCreditModal();
   } catch(error) {
     $('courseLoad').hidden = true;
     $('exams').innerHTML = `<div class="col-span-full rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">${escapeHtml(error.message)}<button id="retryLoad" class="block mt-3 font-bold underline"> <i class="fa-solid fa-rotate-right mr-1"></i>Try again</button></div>`;
@@ -464,7 +483,7 @@ async function submit() {
       (bonusError ? `<p class="text-rose-700 text-sm mb-2">${escapeHtml(bonusError)}</p>` : '') +
       (current.explanation ? `<div>${current.explanation}</div>` : '<p class="text-slate-500">No explanation was provided for this question.</p>');
     window.MathJax?.typesetPromise?.([$('play')]);
-    if (points < 5) openCreditModal();
+    if (points < COST) openCreditModal();
   } catch(error) { $('msg').textContent = error.message; }
   setBusy($('submit'), false);
   $('submit').hidden = true;
@@ -499,6 +518,7 @@ function finish(reason) {
   window.MathJax?.typesetPromise?.([$('summary')]);
 }
 $('understand').onclick = async () => {
+  if (needsLogin) { $('loginCard').scrollIntoView({behavior:'smooth',block:'center'}); $('loginUser').focus({preventScroll:true}); return; }
   setBusy($('understand'), true, 'Loading your courses…');
   try { show('select'); await loadInitialData(); }
   finally { setBusy($('understand'), false); }
@@ -527,7 +547,70 @@ $('other').onclick = () => { show('select'); listExams(); };
 $('next').onclick = next;
 $('submit').onclick = submit;
 $('quit').onclick = () => finish('You ended the session.');
+let needsLogin = false;
+function requireLogin(message='') {
+  ['token','student_jwt_token','authToken','accessToken'].forEach(k => { localStorage.removeItem(k); sessionStorage.removeItem(k); });
+  needsLogin = true;
+  clearInterval(timer);
+  closeCreditModal();
+  $('quit').hidden = true;
+  show('guide');
+  $('loginError').textContent = message;
+  $('loginError').hidden = !message;
+}
+async function loadProfile(token) {
+  const response = await fetch(`${API_BASE}/api/auth/me`,{headers:{Authorization:`Bearer ${token}`}});
+  if (response.status === 401 || response.status === 403) return null;
+  const data = await response.json();
+  const user = data.user || data;
+  if (!response.ok || !user?._id) throw new Error('Profile unavailable');
+  return user;
+}
+function signedIn(user) {
+  needsLogin = false;
+  $('loginCard').hidden = true;
+  setStudent(user);
+  status(points,0);
+  if (points < COST) openCreditModal();
+}
+async function checkLogin() {
+  const token = getToken();
+  if (!token) return requireLogin();
+  setBusy($('understand'), true, 'Checking your account…');
+  try {
+    const user = await loadProfile(token);
+    if (user) signedIn(user); else requireLogin('Your session has expired. Please log in again.');
+  } catch(error) {
+    // Network trouble: keep the token; course loading shows its own retry.
+  } finally { setBusy($('understand'), false); }
+}
+$('loginForm').onsubmit = async event => {
+  event.preventDefault();
+  if ($('loginBtn').disabled) return;
+  $('loginError').hidden = true;
+  setBusy($('loginBtn'), true, 'Logging in…');
+  try {
+    const response = await fetch(`${API_BASE}/api/auth/login`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('loginUser').value.trim(),password:$('loginPass').value})});
+    const data = await response.json().catch(()=>({}));
+    if (!response.ok || !data.token) throw new Error(data.message || 'Invalid credentials. Please try again.');
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('student_jwt_token', data.token);
+    const user = await loadProfile(data.token);
+    if (!user) throw new Error('Login succeeded, but your profile could not be loaded.');
+    $('loginPass').value = '';
+    signedIn(user);
+  } catch(error) {
+    $('loginError').textContent = error instanceof TypeError ? 'Server error. Please check your connection and try again.' : error.message;
+    $('loginError').hidden = false;
+  } finally { setBusy($('loginBtn'), false); }
+};
+$('registerBtn').onclick = () => {
+  setBusy($('registerBtn'), true, 'Opening…');
+  location.href = `https://oau.examguard.com.ng/mock-icthallb?tab=register&redirect=${encodeURIComponent(location.href)}`;
+};
+addEventListener('pageshow', event => { if (event.persisted) setBusy($('registerBtn'), false); });
 status(points,0);
+checkLogin();
 </script>
 </body>
 </html>
