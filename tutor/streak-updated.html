@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=0.851">
 <title>Streak quiz</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
@@ -48,7 +48,9 @@ button,input{font:inherit}
 .profile-sub{font-size:10px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
 @media(max-width:640px){#exams{grid-template-columns:1fr}.course-card{padding:13px}#q{font-size:15px}.opt{padding:12px}}
 /* Course picker: persistent action bar, paginated catalogue and loading states */
-#select{padding-bottom:132px!important}
+#select{padding-bottom:20px!important;margin-bottom:0}
+body.has-action-bar{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}
+@media(max-width:480px){body.has-action-bar{padding-bottom:calc(86px + env(safe-area-inset-bottom))!important}}
 #courseActionBar{position:fixed;z-index:45;left:50%;right:auto;bottom:18px;transform:translateX(-50%);width:min(896px,calc(100% - 28px));background:rgba(255,255,255,.98);backdrop-filter:blur(14px);border:1px solid #dfe6f1;border-radius:18px;box-shadow:0 12px 36px rgba(15,23,42,.16);padding:11px 14px calc(11px + env(safe-area-inset-bottom))}
 #courseActionInner{max-width:100%;margin:0 auto;display:flex;align-items:center;gap:12px}
 #courseActionInner .primary{flex:1;min-height:46px;border-radius:13px;font-weight:750}
@@ -173,6 +175,8 @@ function escapeHtml(value) {
 }
 function show(view) {
   ['guide','select','quiz','summary'].forEach(v => $(v).hidden = v !== view);
+  $('courseActionBar').hidden = view !== 'select';
+  document.body.classList.toggle('has-action-bar', view === 'select');
   scrollTo({top:0,behavior:'smooth'});
 }
 function status(currentPoints, currentStreak) {
@@ -218,7 +222,6 @@ function finishCourseLoading() {
 async function loadInitialData() {
   $('exams').innerHTML = '<div class="col-span-full py-8 text-center text-sm text-slate-500"><i class="fa-solid fa-circle-notch fa-spin mr-2"></i>Preparing your course catalogue…</div>';
   $('start').disabled = true;
-  $('courseActionBar').hidden = false;
   setCourseLoading(8, 'Connecting securely…');
   try {
     setCourseLoading(28, 'Fetching your student profile…');
@@ -325,7 +328,7 @@ async function initializeWalletPurchase() {
 async function purchaseCredits() {
   const amount = Number($('creditAmount').value), token = walletToken();
   if (!walletReady || !Number.isFinite(amount) || amount<=0 || amount>walletBalance) return;
-  const btn=$('buyCreditsBtn'); setBusy(btn,true,'Processing purchase…');
+  const btn=$('buyCreditsBtn'); setBusy(btn,true,'Processing purchase…'); $('creditAmount').disabled=true;
   try {
     const response=await fetch(`${API_BASE}/api/wallet/points/purchase`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},credentials:'include',body:JSON.stringify({amount})});
     const result=await response.json().catch(()=>({}));
@@ -341,12 +344,12 @@ async function purchaseCredits() {
     status(points,streak); $('pickerPoints').textContent=points.toFixed(1); $('modalCurrentPoints').textContent=points.toFixed(1); $('buyCreditsOpen').hidden = points >= 5;
     walletStatus('Credit points purchased successfully. Your balance has been refreshed.','success');
   } catch(error) { walletStatus(error.message||'Unable to complete the purchase.','error'); }
-  finally { btn.innerHTML='<span>Buy points</span>'; btn.disabled=!(walletReady && Number($('creditAmount').value)>0 && Number($('creditAmount').value)<=walletBalance); }
+  finally { $('creditAmount').disabled=false; btn.innerHTML='<span>Buy points</span>'; btn.disabled=!(walletReady && Number($('creditAmount').value)>0 && Number($('creditAmount').value)<=walletBalance); }
 }
 async function fundWallet() {
   const amount=Number($('creditAmount').value), token=walletToken();
   if(!Number.isFinite(amount)||amount<=walletBalance) return;
-  const btn=$('fundWalletBtn'); setBusy(btn,true,'Preparing secure payment…');
+  const btn=$('fundWalletBtn'); setBusy(btn,true,'Preparing secure payment…'); $('creditAmount').disabled=true;
   try {
     const response=await fetch(`${API_BASE}/api/wallet/fund/initialize`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},credentials:'include',body:JSON.stringify({amount:Math.max(100,Math.ceil(amount-walletBalance)),callbackUrl:`${location.origin}/personal-wallet.html?walletPayment=return`})});
     const result=await response.json().catch(()=>({}));
@@ -354,7 +357,7 @@ async function fundWallet() {
     const payload=result.data||result, checkout=payload.authorization_url||payload.authorizationUrl||payload.checkoutUrl||payload.paymentUrl;
     if(!checkout) throw new Error('The payment provider did not return a checkout link.');
     location.href=checkout;
-  } catch(error) { walletStatus(error.message||'Unable to initialize wallet funding.','error'); btn.disabled=false; btn.innerHTML='<span>Add funds with secure payment</span>'; }
+  } catch(error) { walletStatus(error.message||'Unable to initialize wallet funding.','error'); $('creditAmount').disabled=false; btn.disabled=false; btn.innerHTML='<span>Add funds with secure payment</span>'; }
 }
 function showQuestion(question) {
   current = question;
@@ -380,13 +383,25 @@ function showQuestion(question) {
   });
   window.MathJax?.typesetPromise?.([$('play')]);
 }
+let loadingQuestion = false;
 async function next() {
+  if (loadingQuestion) return;
+  loadingQuestion = true;
+  setBusy($('next'), true, 'Loading question…');
+  $('quit').disabled = true;
+  try { await loadNextQuestion(); }
+  finally {
+    loadingQuestion = false;
+    setBusy($('next'), false);
+    $('quit').disabled = false;
+  }
+}
+async function loadNextQuestion() {
   $('msg').textContent = '';
-  $('next').disabled = true;
-  if (points < COST) { finish('Your points have run out.'); openCreditModal(); $('next').disabled = false; return; }
+  if (points < COST) { finish('Your points have run out.'); openCreditModal(); return; }
   if (!queue.length) queue = [...pool].sort(() => Math.random() - 0.5);
   pending = queue.pop();
-  if (!pending) { finish('There are no more questions in this course.'); $('next').disabled = false; return; }
+  if (!pending) { finish('There are no more questions in this course.'); return; }
   try {
     const debit = await api('/points/charge','POST',{amount:COST});
     points = Number(debit.creditPoints);
@@ -394,7 +409,6 @@ async function next() {
     queue.push(pending); pending = null;
     $('msg').textContent = error.message || 'Unable to deduct credit points. Please try again.';
     if (/insufficient|not enough/i.test(error.message || '')) finish('Your credit points have run out.');
-    $('next').disabled = false;
     return;
   }
   current = {...pending, secondsLeft:SECONDS};
@@ -413,13 +427,14 @@ async function next() {
   clearInterval(timer);
   timer = setInterval(tick,200);
   tick();
-  $('next').disabled = false;
 }
 async function submit() {
   if (sending || !current) return;
   sending = true;
   clearInterval(timer);
-  $('submit').hidden = true;
+  $('submit').hidden = false;
+  setBusy($('submit'), true, 'Submitting…');
+  $('quit').disabled = true;
   document.querySelectorAll('.opt').forEach(b => b.disabled = true);
   try {
     const correct = choice !== null && choice === current.answer;
@@ -451,6 +466,9 @@ async function submit() {
     window.MathJax?.typesetPromise?.([$('play')]);
     if (points < 5) openCreditModal();
   } catch(error) { $('msg').textContent = error.message; }
+  setBusy($('submit'), false);
+  $('submit').hidden = true;
+  $('quit').disabled = false;
   $('next').hidden = false;
   sending = false;
 }
@@ -491,7 +509,7 @@ $('nextPage').onclick = async () => { const pages = Math.max(1, Math.ceil(filter
 $('start').onclick = async () => {
   if (!exam || $('start').disabled) return;
   setBusy($('start'), true, 'Starting session…');
-  try { start(); } finally { setBusy($('start'), false); }
+  try { await start(); } finally { setBusy($('start'), false); }
 };
 $('buyCreditsOpen').onclick = () => openCreditModal();
 $('closeCreditModal').onclick = closeCreditModal;
@@ -499,7 +517,12 @@ $('creditModal').addEventListener('click', event => { if (event.target === $('cr
 $('buyCreditsBtn').onclick = purchaseCredits;
 $('fundWalletBtn').onclick = fundWallet;
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('creditModal').hidden) closeCreditModal(); });
-$('again').onclick = start;
+$('again').onclick = async () => {
+  setBusy($('again'), true, 'Starting session…');
+  $('other').disabled = true;
+  try { await start(); }
+  finally { setBusy($('again'), false); $('other').disabled = false; }
+};
 $('other').onclick = () => { show('select'); listExams(); };
 $('next').onclick = next;
 $('submit').onclick = submit;
