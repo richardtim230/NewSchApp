@@ -1,5 +1,5 @@
 
-    const API_BASE = "https://examguide.onrender.com";
+    const API_BASE = "https://examguide-cmc6.onrender.com";
     let withdrawableBalance = 0;
 
     function formatNaira(amount) {

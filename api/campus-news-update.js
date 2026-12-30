@@ -3,7 +3,7 @@
  * Keeps the public URL /campus-news-update?slug=... unchanged while returning
  * crawler-readable Open Graph/Twitter metadata before client-side JavaScript runs.
  */
-const API_BASE = (process.env.EXAMGUARD_API_BASE || "https://examguide.onrender.com/api").replace(/\/+$/, "");
+const API_BASE = (process.env.EXAMGUARD_API_BASE || "https://examguide-cmc6.onrender.com/api").replace(/\/+$/, "");
 const DEFAULT_IMAGE = "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=80";
 const SITE_NAME = "OAU ExamGuard";
 

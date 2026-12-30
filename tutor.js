@@ -1,5 +1,5 @@
 
-const API_BASE = "https://examguide.onrender.com";
+const API_BASE = "https://examguide-cmc6.onrender.com";
 const tokenKey = "examguard_token"; // key used for storing token (adjust if different)
 
 // -------------------- Helpers --------------------

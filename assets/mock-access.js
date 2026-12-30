@@ -1,6 +1,6 @@
 const BACKEND_URL = (
   process.env.EXAMCOMPASS_BACKEND_URL ||
-  "https://examguide.onrender.com"
+  "https://examguide-cmc6.onrender.com"
 ).replace(/\/+$/, "");
 
 // Correct public image path

@@ -1,6 +1,6 @@
 const BACKEND_URL = (
   process.env.EXAMCOMPASS_BACKEND_URL ||
-  "https://examguide.onrender.com"
+  "https://examguide-cmc6.onrender.com"
 ).replace(/\/+$/, "");
 
 const CLOUDINARY_BASE = "https://res.cloudinary.com/da7o22rnq/image/upload";

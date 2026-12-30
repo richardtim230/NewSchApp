@@ -1,7 +1,7 @@
 // Speed-optimized blog.js: whole card clickable, faster loading, minimal UI blocking
 
-const API_URL = "https://examguide.onrender.com/api/blogger-dashboard/public/posts";
-const COUNT_URL = "https://examguide.onrender.com/api/blogger-dashboard/public/posts/count";
+const API_URL = "https://examguide-cmc6.onrender.com/api/blogger-dashboard/public/posts";
+const COUNT_URL = "https://examguide-cmc6.onrender.com/api/blogger-dashboard/public/posts/count";
 const POSTS_PER_PAGE = 20;
 
 let blogPosts = [];
@@ -97,7 +97,7 @@ async function fetchBlogPosts(category = 'General', setActiveTab = false, tabBtn
 // PATCH increment read count for a post
 async function incrementReadCount(postId) {
   try {
-    await fetch(`https://examguide.onrender.com/api/blogger-dashboard/increment-views/${postId}`, {
+    await fetch(`https://examguide-cmc6.onrender.com/api/blogger-dashboard/increment-views/${postId}`, {
       method: "PATCH"
     });
   } catch {}

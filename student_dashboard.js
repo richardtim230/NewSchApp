@@ -1,5 +1,5 @@
 // =================== CONFIG ===================
-const API_URL = "https://examguide.onrender.com/api/";
+const API_URL = "https://examguide-cmc6.onrender.com/api/";
 const token = localStorage.getItem("token");
 let adModalTimer = null, adModalCountdown = 10, adModalTargetUrl = "";
 const SMARTLINK_URL = "https://oau.examguard.com.ng/ads-network.html";
@@ -1528,7 +1528,7 @@ let lightboxImages = []; // Array of all image URLs in current chat
 let lightboxIndex = 0;
 
 // For prepending the backend URL to images
-const FILE_BASE_URL = "https://examguide.onrender.com"; // change if your backend is different
+const FILE_BASE_URL = "https://examguide-cmc6.onrender.com"; // change if your backend is different
 
 window.openChatModal = async function(otherUserId) {
   const chat = chatListCache.find(c => c.otherUserId === otherUserId);

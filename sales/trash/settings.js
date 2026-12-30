@@ -1,4 +1,4 @@
-const API_BASE = "https://examguide.onrender.com/api";
+const API_BASE = "https://examguide-cmc6.onrender.com/api";
 let currentProfile = {};
 let accountSettings = {};
 let mode = "edit"; // "view" or "edit"

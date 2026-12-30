@@ -1,5 +1,5 @@
 // ====== CONFIG ======
-const API_BASE = "https://examguide.onrender.com/api";
+const API_BASE = "https://examguide-cmc6.onrender.com/api";
 const USER_API = API_BASE + "/auth/me";
 const ANSWER_API = API_BASE + "/past-questions/save-answers";
 const SUBMIT_API = API_BASE + "/past-questions/submit";

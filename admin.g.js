@@ -3,7 +3,7 @@
 
     
     // ========== CONFIG ==========
-    const API_URL = "https://examguide.onrender.com/api/";
+    const API_URL = "https://examguide-cmc6.onrender.com/api/";
     const token = localStorage.getItem("token");
 
       // ========== Faculties & Departments ==========
@@ -814,7 +814,7 @@ async function deleteSchedule(id) {
   fetchSchedules();
 }
 
-    const BACKEND_URL = "https://examguide.onrender.com";
+    const BACKEND_URL = "https://examguide-cmc6.onrender.com";
 
     async function fetchNotifications() {
       const resp = await fetch(API_URL + "notifications", { headers: { Authorization: "Bearer " + token } });

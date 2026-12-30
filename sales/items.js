@@ -1,6 +1,6 @@
 // --- Marketplace Product Details Page JavaScript ---
 
-const BACKEND = "https://examguide.onrender.com";
+const BACKEND = "https://examguide-cmc6.onrender.com";
 let buyerProfile = null, currentProduct = null, allProducts = [];
 let wishlistIds = []; // For wishlist server sync
 let pageProductId = null; // canonical id from URL
