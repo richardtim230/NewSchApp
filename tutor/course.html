@@ -2560,7 +2560,6 @@ function initializeQuestionEditors() {
             placeholder: 'Describe the assignment topic, purpose, and expected outcome.',
             modules: { toolbar: [[{ header: [1, 2, 3, false] }], ['bold', 'italic', 'underline', 'strike'], [{ list: 'ordered' }, { list: 'bullet' }], ['blockquote', 'code-block'], ['link', 'image'], ['clean']] }
         });
-        attachImageHandlerToQuill(questionEditorQuills.description);
     }
     if (!questionEditorQuills.instructions) {
         questionEditorQuills.instructions = new Quill('#qEditorInstructionsEditor', {
@@ -2568,7 +2567,6 @@ function initializeQuestionEditors() {
             placeholder: 'Enter the steps, submission requirements, formatting rules, and other directions for students.',
             modules: { toolbar: [[{ header: [1, 2, false] }], ['bold', 'italic', 'underline'], [{ list: 'ordered' }, { list: 'bullet' }], ['link'], ['clean']] }
         });
-        attachImageHandlerToQuill(questionEditorQuills.instructions);
     }
     if (!questionEditorQuills.answer) {
         questionEditorQuills.answer = new Quill('#qEditorAnswerEditor', {
@@ -2583,7 +2581,6 @@ function initializeQuestionEditors() {
             placeholder: 'Provide an explanation or solution steps (optional).',
             modules: { toolbar: [[{ header: [1, 2, false] }], ['bold', 'italic', 'underline'], [{ list: 'ordered' }, { list: 'bullet' }], ['link'], ['clean']] }
         });
-        attachImageHandlerToQuill(questionEditorQuills.explanation);
     }
 }
 
@@ -2636,7 +2633,7 @@ function updateOptionText(index, text) {
     // Store in memory for save
 }
 
-function handleSaveQuestion(e) {
+async function handleSaveQuestion(e) {
     e.preventDefault();
 
     const title = document.getElementById('qEditorTitle').value;
@@ -2682,29 +2679,18 @@ function handleSaveQuestion(e) {
     if (dueDate) formData.append('dueDate', new Date(dueDate).toISOString());
     if (options.length > 0) formData.append('options', JSON.stringify(options));
 
-    // Upload the selected question image to Cloudinary first.
-    // MongoDB receives only the resulting URL, never the binary file.
-    const imageFile = document.getElementById('qEditorImageFile')?.files?.[0];
-    if (imageFile) {
-        try {
-            const imageUpload = new FormData();
-            imageUpload.append('image', imageFile);
-            const uploadResponse = await fetch(`${API_BASE}/api/images`, {
-                method: 'POST',
-                headers: { 'Authorization': `Bearer ${token}` },
-                body: imageUpload
-            });
-            const uploadData = await uploadResponse.json().catch(() => ({}));
-            if (!uploadResponse.ok || !uploadData.url) {
-                throw new Error(uploadData.message || uploadData.error || 'Question image upload failed');
-            }
-            formData.append('questionImage', uploadData.url);
-        } catch (uploadError) {
-            showStatus(uploadError.message, 'error');
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = 'Save Changes';
-            return;
+    // Upload the question image first; send only its hosted URL to the API.
+    const imageFile = document.getElementById('qEditorImageFile').files[0];
+    try {
+        if (imageFile) {
+            const hostedImageUrl = await uploadEditorMedia(imageFile);
+            formData.append('questionImage', hostedImageUrl);
         }
+    } catch (uploadError) {
+        showStatus('Question image upload failed: ' + uploadError.message, 'error');
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = 'Save Changes';
+        return;
     }
 
     const endpoint = currentEditingQuestionId 
@@ -2713,12 +2699,14 @@ function handleSaveQuestion(e) {
 
     const method = currentEditingQuestionId ? 'PUT' : 'POST';
 
+    const payload = Object.fromEntries(formData.entries());
     fetch(endpoint, {
         method,
         headers: {
-            'Authorization': `Bearer ${token}`
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json'
         },
-        body: formData
+        body: JSON.stringify(payload)
     })
     .then(res => res.json())
     .then(data => {
@@ -2903,74 +2891,85 @@ function initializeAssignmentQuillEditors() {
     }
 }
 
-// Setup Cloudinary image handler for Quill editor
+// Upload media through the backend Cloudinary endpoint. MongoDB stores only the returned URL.
+async function uploadEditorMedia(file) {
+    if (!file) throw new Error('No file selected');
+    const maxBytes = 50 * 1024 * 1024;
+    if (file.size > maxBytes) throw new Error('File is larger than the 50MB limit.');
+
+    const formData = new FormData();
+    formData.append('image', file);
+    const response = await fetch(`${API_BASE}/images`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${localStorage.getItem(TOKEN_KEY)}` },
+        body: formData
+    });
+    let data = {};
+    try { data = await response.json(); } catch (_) {}
+    if (!response.ok) throw new Error(data.message || 'Media upload failed');
+    const url = data.url || data.secure_url || data.imageUrl;
+    if (!url || !/^https?:\/\//i.test(url)) throw new Error('Upload endpoint did not return a valid media URL.');
+    return url;
+}
+
+// Quill content is saved as HTML containing hosted URLs, never base64 media.
 function setupQuillImageHandler(quill) {
     const toolbar = quill.getModule('toolbar');
-    const imageButton = toolbar.container.querySelector('button.ql-image');
-    
-    if (imageButton) {
-        imageButton.addEventListener('click', () => {
-            const input = document.createElement('input');
-            input.setAttribute('type', 'file');
-            input.setAttribute('accept', 'image/*');
-            input.click();
+    const imageButton = toolbar?.container.querySelector('button.ql-image');
+    if (!imageButton || imageButton.dataset.cloudUploadBound) return;
+    imageButton.dataset.cloudUploadBound = 'true';
 
-            input.onchange = async () => {
-                const file = input.files[0];
-                if (!file) return;
+    imageButton.addEventListener('click', () => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.click();
+        input.onchange = async () => {
+            const file = input.files?.[0];
+            if (!file) return;
+            const range = quill.getSelection(true) || { index: quill.getLength() - 1 };
+            const marker = 'Uploading image…';
+            quill.insertText(range.index, marker, 'user');
+            try {
+                const url = await uploadEditorMedia(file);
+                quill.deleteText(range.index, marker.length, 'user');
+                quill.insertEmbed(range.index, 'image', url, 'user');
+                quill.setSelection(range.index + 1, 0, 'silent');
+            } catch (error) {
+                quill.deleteText(range.index, marker.length, 'user');
+                showStatus('Image upload failed: ' + error.message, 'error');
+            }
+        };
+    });
 
-                // Get current cursor position
-                const range = quill.getSelection();
-                if (!range) return;
-
-                // Show loading indicator
-                quill.insertText(range.index, 'Uploading image...');
-
-                try {
-                    // Create FormData for file upload
-                    const formData = new FormData();
-                    formData.append('image', file);
-
-                    // Upload to Cloudinary via backend endpoint
-                    const response = await fetch(`${API_BASE}/images`, {
-                        method: 'POST',
-                        headers: {
-                            'Authorization': `Bearer ${localStorage.getItem(TOKEN_KEY)}`
-                        },
-                        body: formData
-                    });
-
-                    if (!response.ok) {
-                        const errorData = await response.json();
-                        throw new Error(errorData.message || 'Image upload failed');
-                    }
-
-                    const data = await response.json();
-                    const imageUrl = data.url;
-
-                    // Remove the "Uploading image..." text
-                    quill.deleteText(range.index, 17);
-
-                    // Insert the image with the Cloudinary URL
-                    quill.insertEmbed(range.index, 'image', imageUrl);
-
-                    // Move cursor after image
-                    quill.setSelection(range.index + 1);
-
-                    console.log('Image uploaded successfully:', imageUrl);
-
-                } catch (error) {
-                    console.error('Image upload error:', error);
-                    
-                    // Remove the "Uploading image..." text
-                    quill.deleteText(range.index, 17);
-                    
-                    // Show error message
-                    showStatus('Failed to upload image: ' + error.message, 'error');
-                }
-            };
-        });
-    }
+    // Upload pasted or dropped images rather than allowing Quill to embed base64 data.
+    const editor = quill.root;
+    const uploadImages = async (files, index) => {
+        for (const file of Array.from(files || []).filter(f => f.type.startsWith('image/'))) {
+            try {
+                const url = await uploadEditorMedia(file);
+                const at = Math.min(index, quill.getLength() - 1);
+                quill.insertEmbed(at, 'image', url, 'user');
+                index = at + 1;
+            } catch (error) {
+                showStatus('Pasted image upload failed: ' + error.message, 'error');
+            }
+        }
+    };
+    editor.addEventListener('paste', event => {
+        const files = Array.from(event.clipboardData?.items || [])
+            .filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(Boolean);
+        if (!files.length) return;
+        event.preventDefault();
+        uploadImages(files, quill.getSelection(true)?.index ?? quill.getLength() - 1);
+    });
+    editor.addEventListener('drop', event => {
+        const files = Array.from(event.dataTransfer?.files || []).filter(f => f.type.startsWith('image/'));
+        if (!files.length) return;
+        event.preventDefault();
+        const range = quill.getSelection(true);
+        uploadImages(files, range?.index ?? quill.getLength() - 1);
+    });
 }
 
 // Updated handler for creating assignment with rich text and Cloudinary images
@@ -4745,11 +4744,10 @@ function initializeLiveSessions() {
                     [{ 'header': [1, 2, false] }],
                     ['bold', 'italic', 'underline'],
                     [{ 'list': 'ordered'}, { 'list': 'bullet' }],
-                    ['link', 'image', 'clean']
+                    ['link', 'clean']
                 ]
             }
         });
-        attachImageHandlerToQuill(quillEditors.sessionDescription);
     }
 }
 
