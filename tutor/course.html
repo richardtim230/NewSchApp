@@ -1219,7 +1219,7 @@
                             </div>
                             <div class="flex items-center gap-3 shrink-0">
                                 <button type="button" class="gf-btn gf-btn-ghost gf-hide-sm" onclick="closeModal('createAssignmentModal')">Cancel</button>
-                                <button id="createAssignmentSubmitBtn" type="submit" class="gf-btn gf-btn-primary"><span class="btn-label">Create Assignment</span></button>
+                                <button type="submit" class="gf-btn gf-btn-primary">Create Assignment</button>
                             </div>
                         </div>
                         <div class="gf-column">
@@ -2582,6 +2582,7 @@ function initializeQuestionEditors() {
             modules: { toolbar: [[{ header: [1, 2, false] }], ['bold', 'italic', 'underline'], [{ list: 'ordered' }, { list: 'bullet' }], ['link'], ['clean']] }
         });
     }
+    Object.values(questionEditorQuills).forEach(setupQuillImageHandler);
 }
 
 function populateOptionsEditor(options) {
@@ -2700,14 +2701,15 @@ async function handleSaveQuestion(e) {
     const method = currentEditingQuestionId ? 'PUT' : 'POST';
 
     const payload = Object.fromEntries(formData.entries());
-    fetch(endpoint, {
+    jsonWithHostedImages(payload)
+    .then(body => fetch(endpoint, {
         method,
         headers: {
             'Authorization': `Bearer ${token}`,
             'Content-Type': 'application/json'
         },
-        body: JSON.stringify(payload)
-    })
+        body
+    }))
     .then(res => res.json())
     .then(data => {
         if (!data.success && !data.question) {
@@ -2839,7 +2841,7 @@ function deleteAssignmentQuestion(id) {
                     options: q ? (q.options || []) : [],
                     answer: q ? (q.answer || '') : ''
                 };
-                await fetchJSON('/api/lecturer/questions', { method: 'POST', body: JSON.stringify(body) });
+                await fetchJSON('/api/lecturer/questions', { method: 'POST', body: await jsonWithHostedImages(body) });
                 showStatus('Question assigned to course.', 'info');
                 await loadQuestionsForCourse(getCourseId(pageState.selectedCourse));
                 renderAssignmentsGrid();
@@ -2891,7 +2893,7 @@ function initializeAssignmentQuillEditors() {
     }
 }
 
-// Upload editor and question images to the existing Cloudinary endpoint in index.js. Only the returned hosted URL is saved.
+// Upload media through the backend Cloudinary endpoint. MongoDB stores only the returned URL.
 async function uploadEditorMedia(file) {
     if (!file) throw new Error('No file selected');
     const maxBytes = 50 * 1024 * 1024;
@@ -2906,7 +2908,7 @@ async function uploadEditorMedia(file) {
     });
     let data = {};
     try { data = await response.json(); } catch (_) {}
-    if (!response.ok) throw new Error(data.message || 'Media upload failed');
+    if (!response.ok) throw new Error(data.message || data.error || 'Media upload failed');
     const url = data.url || data.secure_url || data.imageUrl;
     if (!url || !/^https?:\/\//i.test(url)) throw new Error('Upload endpoint did not return a valid media URL.');
     return url;
@@ -2914,63 +2916,86 @@ async function uploadEditorMedia(file) {
 
 // Quill content is saved as HTML containing hosted URLs, never base64 media.
 function setupQuillImageHandler(quill) {
-    const toolbar = quill.getModule('toolbar');
-    const imageButton = toolbar?.container.querySelector('button.ql-image');
-    if (!imageButton || imageButton.dataset.cloudUploadBound) return;
-    imageButton.dataset.cloudUploadBound = 'true';
+    if (quill.cloudUploadBound) return;
+    quill.cloudUploadBound = true;
 
-    imageButton.addEventListener('click', () => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = 'image/*';
-        input.click();
-        input.onchange = async () => {
-            const file = input.files?.[0];
-            if (!file) return;
-            const range = quill.getSelection(true) || { index: quill.getLength() - 1 };
-            const marker = 'Uploading image…';
-            quill.insertText(range.index, marker, 'user');
-            try {
-                const url = await uploadEditorMedia(file);
-                quill.deleteText(range.index, marker.length, 'user');
-                quill.insertEmbed(range.index, 'image', url, 'user');
-                quill.setSelection(range.index + 1, 0, 'silent');
-            } catch (error) {
-                quill.deleteText(range.index, marker.length, 'user');
-                showStatus('Image upload failed: ' + error.message, 'error');
-            }
-        };
-    });
-
-    // Upload pasted or dropped images rather than allowing Quill to embed base64 data.
-    const editor = quill.root;
     const uploadImages = async (files, index) => {
-        for (const file of Array.from(files || []).filter(f => f.type.startsWith('image/'))) {
+        for (const file of files) {
             try {
+                showStatus('Uploading image...', 'info');
                 const url = await uploadEditorMedia(file);
                 const at = Math.min(index, quill.getLength() - 1);
                 quill.insertEmbed(at, 'image', url, 'user');
+                quill.setSelection(at + 1, 0, 'silent');
                 index = at + 1;
+                showStatus('Image uploaded.', 'info');
             } catch (error) {
-                showStatus('Pasted image upload failed: ' + error.message, 'error');
+                showStatus('Image upload failed: ' + error.message, 'error');
             }
         }
     };
-    editor.addEventListener('paste', event => {
-        const files = Array.from(event.clipboardData?.items || [])
-            .filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(Boolean);
+    const cursor = () => quill.getSelection(true)?.index ?? quill.getLength() - 1;
+    const imagesIn = list => Array.from(list || []).filter(f => f.type.startsWith('image/'));
+
+    // addHandler REPLACES Quill's default handler, which inserts base64.
+    quill.getModule('toolbar')?.addHandler('image', () => {
+        const index = cursor();
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.onchange = () => uploadImages(imagesIn(input.files), index);
+        input.click();
+    });
+
+    // Capture phase, so this runs before Quill or the browser can embed the file.
+    quill.container.addEventListener('paste', event => {
+        const files = imagesIn(Array.from(event.clipboardData?.items || [])
+            .filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(Boolean));
+        if (!files.length || event.clipboardData.getData('text/plain')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        uploadImages(files, cursor());
+    }, true);
+    quill.container.addEventListener('drop', event => {
+        const files = imagesIn(event.dataTransfer?.files);
         if (!files.length) return;
         event.preventDefault();
-        uploadImages(files, quill.getSelection(true)?.index ?? quill.getLength() - 1);
-    });
-    editor.addEventListener('drop', event => {
-        const files = Array.from(event.dataTransfer?.files || []).filter(f => f.type.startsWith('image/'));
-        if (!files.length) return;
-        event.preventDefault();
-        const range = quill.getSelection(true);
-        uploadImages(files, range?.index ?? quill.getLength() - 1);
-    });
+        event.stopPropagation();
+        uploadImages(files, cursor());
+    }, true);
 }
+
+// Safety net: upload any base64 image still in the data just before it is saved
+// (pasted HTML, bulk JSON, or content saved before this fix).
+async function hostInlineImages(value, cache = new Map()) {
+    const upload = dataUrl => {
+        if (!cache.has(dataUrl)) cache.set(dataUrl, (async () => {
+            const blob = await (await fetch(dataUrl)).blob();
+            return uploadEditorMedia(new File([blob], 'inline-image', { type: blob.type }));
+        })());
+        return cache.get(dataUrl);
+    };
+    if (typeof value === 'string') {
+        if (/^data:image\//i.test(value)) return upload(value);
+        if (!/<img[^>]+data:image\//i.test(value)) return value;
+        const doc = new DOMParser().parseFromString(value, 'text/html');
+        for (const img of doc.querySelectorAll('img[src^="data:image/"]')) {
+            img.setAttribute('src', await upload(img.getAttribute('src')));
+        }
+        return doc.body.innerHTML;
+    }
+    if (Array.isArray(value)) return Promise.all(value.map(v => hostInlineImages(v, cache)));
+    if (value && Object.getPrototypeOf(value) === Object.prototype) {
+        const entries = await Promise.all(Object.entries(value)
+            .map(async ([k, v]) => [k, await hostInlineImages(v, cache)]));
+        return Object.fromEntries(entries);
+    }
+    return value;
+}
+async function jsonWithHostedImages(data) {
+    return JSON.stringify(await hostInlineImages(data));
+}
+
 
 // Updated handler for creating assignment with rich text and Cloudinary images
 async function handleCreateAssignment(e) {
@@ -3003,14 +3028,6 @@ async function handleCreateAssignment(e) {
         return;
     }
     
-    const submitBtn = document.getElementById('createAssignmentSubmitBtn');
-    const originalSubmitHTML = submitBtn ? submitBtn.innerHTML : '';
-    if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.classList.add('opacity-70', 'cursor-not-allowed');
-        submitBtn.innerHTML = '<i class="ph ph-spinner animate-spin mr-2" aria-hidden="true"></i><span>Creating Assignment...</span>';
-    }
-
     try {
         // Convert datetime-local to ISO string for backend
         const dueDate = new Date(due);
@@ -3037,7 +3054,7 @@ async function handleCreateAssignment(e) {
 
         const response = await fetchJSON('/api/lecturer/questions', { 
             method: 'POST', 
-            body: JSON.stringify(body) 
+            body: await jsonWithHostedImages(body) 
         });
 
         showStatus('Assignment created successfully with rich content and images!', 'info');
@@ -3058,12 +3075,6 @@ async function handleCreateAssignment(e) {
     } catch (err) {
         console.error('Create assignment error', err);
         showStatus('Failed to create assignment: ' + err.message, 'error');
-    } finally {
-        if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.classList.remove('opacity-70', 'cursor-not-allowed');
-            submitBtn.innerHTML = originalSubmitHTML;
-        }
     }
 }
 
@@ -3163,7 +3174,7 @@ function openAssignmentModal() {
             }
 
             try {
-                await fetchJSON('/api/lecturer/questions/bulk', { method: 'POST', body: JSON.stringify({ questions: questionsToCreate }) });
+                await fetchJSON('/api/lecturer/questions/bulk', { method: 'POST', body: await jsonWithHostedImages({ questions: questionsToCreate }) });
                 showStatus(`${questionsToCreate.length} questions assigned to course.`, 'info');
                 await loadQuestionsForCourse(getCourseId(pageState.selectedCourse));
                 renderAssignmentsGrid();
@@ -3819,80 +3830,9 @@ window.addEventListener('beforeunload', (e) => {
   if (examEditorDirty && sec && !sec.classList.contains('hidden')) { e.preventDefault(); e.returnValue = ''; }
 });
 
-// Use your server endpoint that accepts multipart field "image" and returns { url }
-const UPLOAD_IMAGE_ENDPOINT = 'https://examguide-cmc6.onrender.com/api/images';
-
 function attachImageHandlerToQuill(quillInstance) {
-  async function selectLocalImage() {
-    const input = document.createElement('input');
-    input.setAttribute('type', 'file');
-    input.setAttribute('accept', 'image/*');
-    input.click();
-
-    input.onchange = async () => {
-      const file = input.files[0];
-      if (!file) return;
-
-      // Optional client-side validation
-      const maxSizeMB = 8;
-      if (file.size > maxSizeMB * 1024 * 1024) {
-        showStatus(`Image too large. Max ${maxSizeMB}MB allowed.`, 'error');
-        return;
-      }
-
-      const range = quillInstance.getSelection(true);
-      // Insert a simple placeholder while uploading
-      const placeholderText = '\nUploading image...\n';
-      quillInstance.insertText(range.index, placeholderText, { italic: true, color: '#888' }, 'user');
-
-      // Prepare FormData
-      const form = new FormData();
-      form.append('image', file); // your server expects "image"
-
-      // Build headers from helper but don't set Content-Type (browser sets multipart boundary)
-      const headers = getAuthHeaders ? Object.assign({}, getAuthHeaders()) : {};
-      if (headers['Content-Type']) delete headers['Content-Type'];
-
-      showStatus('Uploading image...', 'info');
-
-      try {
-        const res = await fetch(UPLOAD_IMAGE_ENDPOINT, {
-          method: 'POST',
-          headers,
-          body: form
-        });
-
-        const data = await res.json().catch(() => null);
-
-        if (!res.ok) {
-          const msg = data && (data.message || data.error) ? (data.message || data.error) : `${res.status} ${res.statusText}`;
-          throw new Error(msg);
-        }
-
-        const imageUrl = data && data.url ? data.url : null;
-        if (!imageUrl) throw new Error('Upload succeeded but server did not return image URL.');
-
-        // remove the placeholder we inserted
-        try {
-          // delete the placeholder text we added at the saved index
-          quillInstance.deleteText(range.index, placeholderText.length, 'silent');
-        } catch (e) { /* ignore */ }
-
-        quillInstance.insertEmbed(range.index, 'image', imageUrl, 'user');
-        quillInstance.setSelection(range.index + 1, 0, 'user');
-
-        showStatus('Image uploaded.', 'info');
-      } catch (err) {
-        console.error('Quill image upload error:', err);
-        showStatus('Image upload failed: ' + (err.message || err), 'error');
-        try { quillInstance.deleteText(range.index, placeholderText.length, 'silent'); } catch (_) {}
-      }
-    };
-  }
-
-  const toolbar = quillInstance.getModule('toolbar');
-  if (toolbar) toolbar.addHandler('image', selectLocalImage);
-          }
+  setupQuillImageHandler(quillInstance);
+}
 
       async function handleCreateExamSet(event) {
   event.preventDefault();
@@ -4067,7 +4007,7 @@ function attachImageHandlerToQuill(quillInstance) {
       // update existing exam set
       await fetchJSON(`/api/lecturer/exam-sets/${encodeURIComponent(editId)}`, {
         method: 'PUT',
-        body: JSON.stringify({
+        body: await jsonWithHostedImages({
           title: payload.title,
           status: payload.status,
           schedule: payload.schedule,
@@ -4079,7 +4019,7 @@ function attachImageHandlerToQuill(quillInstance) {
       // create new
       await fetchJSON('/api/lecturer/exam-sets/create', {
         method: 'POST',
-        body: JSON.stringify({
+        body: await jsonWithHostedImages({
           title: payload.title,
           courseId: payload.courseId,
           faculty: payload.faculty,
@@ -4763,6 +4703,7 @@ function initializeLiveSessions() {
             }
         });
     }
+    setupQuillImageHandler(quillEditors.sessionDescription);
 }
 
 async function loadLiveSessionsForCourse(courseId) {
@@ -5040,7 +4981,7 @@ async function handleSaveLiveSession(e) {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${token}`
             },
-            body: JSON.stringify(payload)
+            body: await jsonWithHostedImages(payload)
         });
 
         const data = await res.json();
