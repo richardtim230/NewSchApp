@@ -2560,6 +2560,7 @@ function initializeQuestionEditors() {
             placeholder: 'Describe the assignment topic, purpose, and expected outcome.',
             modules: { toolbar: [[{ header: [1, 2, 3, false] }], ['bold', 'italic', 'underline', 'strike'], [{ list: 'ordered' }, { list: 'bullet' }], ['blockquote', 'code-block'], ['link', 'image'], ['clean']] }
         });
+        attachImageHandlerToQuill(questionEditorQuills.description);
     }
     if (!questionEditorQuills.instructions) {
         questionEditorQuills.instructions = new Quill('#qEditorInstructionsEditor', {
@@ -2567,6 +2568,7 @@ function initializeQuestionEditors() {
             placeholder: 'Enter the steps, submission requirements, formatting rules, and other directions for students.',
             modules: { toolbar: [[{ header: [1, 2, false] }], ['bold', 'italic', 'underline'], [{ list: 'ordered' }, { list: 'bullet' }], ['link'], ['clean']] }
         });
+        attachImageHandlerToQuill(questionEditorQuills.instructions);
     }
     if (!questionEditorQuills.answer) {
         questionEditorQuills.answer = new Quill('#qEditorAnswerEditor', {
@@ -2581,6 +2583,7 @@ function initializeQuestionEditors() {
             placeholder: 'Provide an explanation or solution steps (optional).',
             modules: { toolbar: [[{ header: [1, 2, false] }], ['bold', 'italic', 'underline'], [{ list: 'ordered' }, { list: 'bullet' }], ['link'], ['clean']] }
         });
+        attachImageHandlerToQuill(questionEditorQuills.explanation);
     }
 }
 
@@ -2679,10 +2682,29 @@ function handleSaveQuestion(e) {
     if (dueDate) formData.append('dueDate', new Date(dueDate).toISOString());
     if (options.length > 0) formData.append('options', JSON.stringify(options));
 
-    // Handle image if selected
-    const imageFile = document.getElementById('qEditorImageFile').files[0];
+    // Upload the selected question image to Cloudinary first.
+    // MongoDB receives only the resulting URL, never the binary file.
+    const imageFile = document.getElementById('qEditorImageFile')?.files?.[0];
     if (imageFile) {
-        formData.append('questionImage', imageFile);
+        try {
+            const imageUpload = new FormData();
+            imageUpload.append('image', imageFile);
+            const uploadResponse = await fetch(`${API_BASE}/api/images`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${token}` },
+                body: imageUpload
+            });
+            const uploadData = await uploadResponse.json().catch(() => ({}));
+            if (!uploadResponse.ok || !uploadData.url) {
+                throw new Error(uploadData.message || uploadData.error || 'Question image upload failed');
+            }
+            formData.append('questionImage', uploadData.url);
+        } catch (uploadError) {
+            showStatus(uploadError.message, 'error');
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = 'Save Changes';
+            return;
+        }
     }
 
     const endpoint = currentEditingQuestionId 
@@ -4723,10 +4745,11 @@ function initializeLiveSessions() {
                     [{ 'header': [1, 2, false] }],
                     ['bold', 'italic', 'underline'],
                     [{ 'list': 'ordered'}, { 'list': 'bullet' }],
-                    ['link', 'clean']
+                    ['link', 'image', 'clean']
                 ]
             }
         });
+        attachImageHandlerToQuill(quillEditors.sessionDescription);
     }
 }
 
