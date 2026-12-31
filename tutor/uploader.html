@@ -2341,11 +2341,23 @@ document.getElementById('switch-to-manual-cbt').onclick = () => {
 
 document.getElementById('questionsFile-cbt').addEventListener('change', function(e) {
   const file = e.target.files[0];
-  if (file) {
-    const reader = new FileReader();
-    reader.onload = ev => document.getElementById('questionsJSON-cbt').value = ev.target.result;
-    reader.readAsText(file);
-  }
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const textarea = document.getElementById('questionsJSON-cbt');
+    textarea.value = ev.target.result;
+    const msg = document.getElementById('json-form-message-cbt');
+    try {
+      const parsed = JSON.parse(textarea.value);
+      const count = Array.isArray(parsed) ? parsed.filter(q => String(q.image ?? q.imageUrl ?? q.image_url ?? '').trim()).length : 0;
+      msg.textContent = `File loaded: ${Array.isArray(parsed) ? parsed.length : 0} questions; ${count} contain image URLs. Click Upload Questions to save them.`;
+      msg.className = 'text-indigo-700 mt-2';
+    } catch {
+      msg.textContent = 'File loaded. The JSON will be checked when you upload.';
+      msg.className = 'text-amber-700 mt-2';
+    }
+  };
+  reader.readAsText(file);
 });
 
 document.getElementById('json-upload-form-cbt').addEventListener('submit', async function(e) {
@@ -2371,17 +2383,41 @@ document.getElementById('json-upload-form-cbt').addEventListener('submit', async
     return;
   }
   let uploaded = 0, failed = 0;
-  for (let q of questions) {
+  const failures = [];
+  for (let index = 0; index < questions.length; index++) {
+    const q = questions[index];
     try {
+      // Accept the standard "image" field and common aliases, while keeping
+      // the image URL as a separate question property expected by the API.
+      const imageValue = q.image ?? q.imageUrl ?? q.image_url ?? "";
+      const image = typeof imageValue === "string" ? imageValue.trim() : "";
+      const payload = {
+        examSet: currentExamSetId,
+        question: q.question,
+        options: q.options,
+        answer: q.answer,
+        explanation: q.explanation || "",
+        image
+      };
       const resp = await fetch(`${API_BASE}/api/cbt-questions`, {
         method: "POST",
         headers: authHeaders(true),
-        body: JSON.stringify({ examSet: currentExamSetId, question: q.question, options: q.options, answer: q.answer, explanation: q.explanation || "", image: q.image || "" })
+        body: JSON.stringify(payload)
       });
-      (resp.ok ? uploaded++ : failed++);
-    } catch { failed++; }
+      if (resp.ok) uploaded++;
+      else {
+        failed++;
+        let detail = "";
+        try { const data = await resp.json(); detail = data.error || data.message || ""; } catch {}
+        failures.push(`Question ${index + 1}: ${detail || `HTTP ${resp.status}`}`);
+      }
+    } catch (err) {
+      failed++;
+      failures.push(`Question ${index + 1}: ${err.message || "Network error"}`);
+    }
   }
-  msg.textContent = `✓ Complete: ${uploaded} added${failed > 0 ? ", " + failed + " failed" : ""}`;
+  const withImages = questions.filter(q => String(q.image ?? q.imageUrl ?? q.image_url ?? "").trim()).length;
+  msg.textContent = `✓ Complete: ${uploaded} added${failed > 0 ? `, ${failed} failed` : ""}. ${withImages} question(s) included an image URL.${failures.length ? " " + failures.slice(0, 3).join(" | ") : ""}`;
   msg.className = failed === 0 ? "text-green-700 mt-2" : "text-orange-600 mt-2";
   if (typeof fetchAndRenderQuestions === 'function') fetchAndRenderQuestions();
 });
@@ -3012,7 +3048,7 @@ document.addEventListener("DOMContentLoaded", () => {
  $('wizard-set-next')?.addEventListener('click',async e=>{const btn=e.currentTarget;spin(btn,true,'Checking set…');try{if(typeof saveOrGetExamSet==='function'&&!currentExamSetId)await saveOrGetExamSet();if(!currentExamSetId)throw new Error('Please complete and save the question-set form above first.');$('wizard-set-error').textContent='';showStep(2);}catch(err){$('wizard-set-error').textContent=err.message||'Save the question set first.';}finally{spin(btn,false);}});
  $('wizard-mode-next')?.addEventListener('click',()=>{switchTab(mode);showStep(3);});$('wizard-method-next')?.addEventListener('click',()=>{const manual=$('wizard-manual-editor'),json=$('wizard-json-form');manual.classList.toggle('hidden',method!=='manual');json.classList.toggle('hidden',method!=='json');if(method==='manual'&&!manual.children.length){cards=0;addCard();}showStep(4);});$('wizard-add-question')?.addEventListener('click',e=>{if(!uploading)addCard();});
  $('wizard-json-file')?.addEventListener('change',e=>{const f=e.target.files?.[0];if(!f)return;const r=new FileReader();r.onload=()=>{$('wizard-json-text').value=String(r.result||'');};r.readAsText(f);});
- $('wizard-upload')?.addEventListener('click',async e=>{const btn=e.currentTarget,msg=$('wizard-upload-message');if(uploading)return;uploading=true;spin(btn,true,'Uploading…');msg.textContent='';try{if(!currentExamSetId)throw new Error('No question set is selected.');let items;if(method==='json'){items=JSON.parse($('wizard-json-text').value);if(!Array.isArray(items)||!items.length)throw new Error('The JSON must contain a non-empty array of questions.');}else{items=collect();if(!items.length)throw new Error('Add at least one question.');if(items.some(q=>empty(q.question)|| (mode==='cbt'&&q.options.some(o=>empty(o.text)||o.text==='<p><br></p>'))))throw new Error('Complete the question text and every CBT option before uploading.');}let done=0;for(const q of items){const payload=mode==='cbt'?{question:q.question,options:q.options,answer:q.answer||'A',explanation:q.explanation||'',image:q.image||''}:{questionNumber:q.questionNumber||done+1,question:q.question,maxMarks:q.maxMarks||10,expectedLength:q.expectedLength||'medium',sampleAnswer:q.sampleAnswer||'',rubric:q.rubric||{scoreBuckets:[]}};await uploadOne(payload);done++;}msg.className='text-sm mt-3 text-emerald-700 font-semibold';msg.textContent=`Successfully uploaded ${done} question${done===1?'':'s'}.`;if(typeof fetchAndRenderQuestions==='function')await fetchAndRenderQuestions();await renderPreview();
+ $('wizard-upload')?.addEventListener('click',async e=>{const btn=e.currentTarget,msg=$('wizard-upload-message');if(uploading)return;uploading=true;spin(btn,true,'Uploading…');msg.textContent='';try{if(!currentExamSetId)throw new Error('No question set is selected.');let items;if(method==='json'){items=JSON.parse($('wizard-json-text').value);if(!Array.isArray(items)||!items.length)throw new Error('The JSON must contain a non-empty array of questions.');}else{items=collect();if(!items.length)throw new Error('Add at least one question.');if(items.some(q=>empty(q.question)|| (mode==='cbt'&&q.options.some(o=>empty(o.text)||o.text==='<p><br></p>'))))throw new Error('Complete the question text and every CBT option before uploading.');}let done=0;for(const q of items){const payload=mode==='cbt'?{question:q.question,options:q.options,answer:q.answer||'A',explanation:q.explanation||'',image:String(q.image??q.imageUrl??q.image_url??'').trim()}:{questionNumber:q.questionNumber||done+1,question:q.question,maxMarks:q.maxMarks||10,expectedLength:q.expectedLength||'medium',sampleAnswer:q.sampleAnswer||'',rubric:q.rubric||{scoreBuckets:[]}};await uploadOne(payload);done++;}msg.className='text-sm mt-3 text-emerald-700 font-semibold';msg.textContent=`Successfully uploaded ${done} question${done===1?'':'s'}.`;if(typeof fetchAndRenderQuestions==='function')await fetchAndRenderQuestions();await renderPreview();
       // Reset the editor after a fully successful upload so stale questions cannot be submitted again.
       $('wizard-manual-editor')?.querySelectorAll('[data-question-card]').forEach(card=>{Object.values(card._editors||{}).forEach(editor=>{try{editor.off('text-change');}catch{};});});
       if($('wizard-manual-editor'))$('wizard-manual-editor').innerHTML='';
