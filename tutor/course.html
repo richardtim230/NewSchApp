@@ -3359,6 +3359,18 @@ function makeExamQuill(mountEl, placeholder) {
   return q;
 }
 
+// Import HTML through Quill's clipboard so its internal Delta stays in sync
+// with the visible editor. Directly assigning root.innerHTML can leave Quill's
+// model stale and cause text (including LaTeX backslashes) to be rewritten on
+// the next edit or save.
+function setExamQuillHTML(editor, html) {
+  if (!editor) return;
+  const value = String(html ?? '');
+  editor.setText('', 'silent');
+  if (!value) return;
+  editor.clipboard.dangerouslyPasteHTML(0, value, 'silent');
+}
+
 function examOptionHTML(rowId, optUid) {
   return `
     <div class="gf-opt" data-opt>
@@ -3407,7 +3419,7 @@ function addExamOption(row, html, isCorrect) {
   list.insertAdjacentHTML('beforeend', examOptionHTML(rowId, uid));
   const optEl = list.lastElementChild;
   const ed = makeExamQuill(optEl.querySelector('[data-mount]'), `Option ${String.fromCharCode(65 + store.options.length)}`);
-  if (html) ed.root.innerHTML = html;
+  if (html) setExamQuillHTML(ed, html);
   store.options.push(ed);
   if (isCorrect) optEl.querySelector('.correct-radio').checked = true;
   renumberExamOptions(row);
@@ -3488,8 +3500,8 @@ function addQuestionRow(data, afterRow) {
   store.explanation = makeExamQuill(card.querySelector('[data-mount="explanation"]'), 'Explain the correct answer (optional)…');
 
   if (d) {
-    if (d.question) store.question.root.innerHTML = d.question;
-    if (d.explanation) store.explanation.root.innerHTML = d.explanation;
+    if (d.question) setExamQuillHTML(store.question, d.question);
+    if (d.explanation) setExamQuillHTML(store.explanation, d.explanation);
     setExamCardImage(card, d.image || '');
   }
 
