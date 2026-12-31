@@ -3368,7 +3368,24 @@ function setExamQuillHTML(editor, html) {
   const value = String(html ?? '');
   editor.setText('', 'silent');
   if (!value) return;
-  editor.clipboard.dangerouslyPasteHTML(0, value, 'silent');
+
+  // Preserve literal backslashes across Quill's HTML clipboard conversion.
+  // JSON.parse() has already decoded JSON escapes (\\) into the actual
+  // single backslash character. A temporary text token prevents Quill/browser
+  // HTML parsing from touching that character. We then replace the token in
+  // Quill's Delta and set the Delta back, keeping Quill's model and DOM synced.
+  const slashToken = `EXAMGUARD_LITERAL_BACKSLASH_${Date.now()}_${Math.random().toString(36).slice(2)}_`;
+  const clipboardSafeHtml = value.replace(/\\/g, slashToken);
+  editor.clipboard.dangerouslyPasteHTML(0, clipboardSafeHtml, 'silent');
+
+  const delta = editor.getContents();
+  let changed = false;
+  const ops = (delta.ops || []).map(op => {
+    if (typeof op.insert !== 'string' || !op.insert.includes(slashToken)) return op;
+    changed = true;
+    return { ...op, insert: op.insert.split(slashToken).join('\\') };
+  });
+  if (changed) editor.setContents({ ops }, 'silent');
 }
 
 function examOptionHTML(rowId, optUid) {
