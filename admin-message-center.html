@@ -37,8 +37,16 @@
 <div class="toast" id="toast"></div>
 <script>
 (() => {
-  const API_BASE = (window.EXAMCOMPASS_API_BASE || localStorage.getItem('EXAMCOMPASS_API_BASE') || 'https://apis.examguard.com.ng/api').replace(/\/$/, '');
-  const token = localStorage.getItem('token');
+  const API_BASE = (window.EXAMCOMPASS_API_BASE || localStorage.getItem('EXAMCOMPASS_API_BASE') || 'https://examguide.onrender.com/api').replace(/\/$/, '');
+  // The main ExamCompass login stores the JWT as "token". Some admin
+  // screens use "adminToken" or "authToken", so accept the existing keys.
+  const getAuthToken = () => {
+    for (const key of ['adminToken', 'token', 'authToken', 'accessToken']) {
+      const value = (localStorage.getItem(key) || sessionStorage.getItem(key) || '').trim();
+      if (value) return value.replace(/^Bearer\\s+/i, '');
+    }
+    return '';
+  };
   const $ = id => document.getElementById(id);
   const templates = {
     announcement:{subject:'An important update from ExamCompass Africa',preheader:'The latest news from the ExamCompass team.',html:'<p>Hello {{firstName}},</p><h2 style="color:#123d70">An update from ExamCompass Africa</h2><p>We are pleased to share an important update with our community.</p><p>[Write your announcement here. Keep the message clear, useful and easy to understand.]</p><p>Thank you for being part of ExamCompass Africa.</p><p>Kind regards,<br><strong>The ExamCompass Africa Team</strong></p>',text:'Hello {{firstName}},\n\nAn update from ExamCompass Africa\n\n[Write your announcement here.]\n\nThank you for being part of ExamCompass Africa.\n\nThe ExamCompass Africa Team'},
@@ -46,7 +54,7 @@
     service:{subject:'ExamCompass Africa service update',preheader:'Important information about the platform.',html:'<p>Hello {{firstName}},</p><h2 style="color:#123d70">Service update</h2><p>We are writing to inform you about an update that may affect your use of ExamCompass Africa.</p><p>[Add the details, effective date and any action users need to take.]</p><p>Thank you for your understanding.</p><p><strong>ExamCompass Africa Support Team</strong></p>',text:'Hello {{firstName}},\n\nService update\n\n[Add the details, effective date and any action users need to take.]\n\nExamCompass Africa Support Team'}
   };
   let audienceCount=0, historyTimer=null;
-  const authHeaders = () => ({Authorization:`Bearer ${token}`});
+  const authHeaders = () => { const currentToken = getAuthToken(); return currentToken ? { Authorization: `Bearer ${currentToken}` } : {}; };
   function toast(message){$('toast').textContent=message;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),3600)}
   async function api(path,options={}){const response=await fetch(`${API_BASE}/admin/email-campaigns${path}`,{...options,headers:{...authHeaders(),...(options.headers||{})}});let data={};try{data=await response.json()}catch{}if(response.status===401||response.status===403){toast('Your admin session is invalid or expired. Please sign in again.');throw new Error('Admin authentication required.')}if(!response.ok)throw new Error(data.message||'Request failed.');return data}
   function safeText(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -68,7 +76,11 @@
   $('confirmSend').addEventListener('click',async()=>{const button=$('confirmSend');button.disabled=true;button.textContent='Queueing campaign…';try{const d=await api('/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subject:$('subject').value.trim(),preheader:$('preheader').value.trim(),html:content(),text:$('plainText').value.trim()})});$('confirmModal').classList.remove('show');toast(d.message||'Campaign queued.');await loadHistory();if(historyTimer)clearInterval(historyTimer);historyTimer=setInterval(loadHistory,5000)}catch(e){toast(e.message)}finally{button.disabled=false;button.textContent='Confirm and send'}});
   $('historyList').addEventListener('click',async e=>{const retry=e.target.closest('[data-retry]');const cancel=e.target.closest('[data-cancel]');const resume=e.target.closest('[data-resume]');try{if(resume){const d=await api(`/campaigns/${resume.dataset.resume}/resume`,{method:'POST'});toast(d.message);await loadHistory();if(historyTimer)clearInterval(historyTimer);historyTimer=setInterval(loadHistory,5000)}if(retry){const d=await api(`/campaigns/${retry.dataset.retry}/retry-failed`,{method:'POST'});toast(d.message);await loadHistory();if(historyTimer)clearInterval(historyTimer);historyTimer=setInterval(loadHistory,5000)}if(cancel){if(!confirm('Request cancellation of this campaign? Messages already being sent may still complete.'))return;const d=await api(`/campaigns/${cancel.dataset.cancel}/cancel`,{method:'POST'});toast(d.message);await loadHistory()}}catch(err){toast(err.message)}});
   async function refresh(){await Promise.all([loadAudience(),loadHistory()])}$('refreshBtn').addEventListener('click',refresh);$('historyRefresh').addEventListener('click',loadHistory);
-  if(!token){toast('Admin sign-in is required. Redirecting to admin login.');setTimeout(()=>location.href='admin-login.html',900);return}loadTemplate('announcement');refresh();
+  if (!getAuthToken()) {
+    toast('No login token was found. Sign in to ExamCompass, then reopen this page.');
+    return;
+  }
+  loadTemplate('announcement'); refresh();
 })();
 </script>
 </body>
